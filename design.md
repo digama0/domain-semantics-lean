@@ -533,7 +533,7 @@ existential and `to_substTerm` still has to invent `Γ`-level data.
 ## 5. What soundness says
 
 `IsDefEq.sound` takes `⊢ Γ` and `Γ ⊢ t ≡ t' : A` and returns a record
-with six fields (four notions, `pin` and `dir` once per side) proved in
+with five fields (four notions, `pin` once per side) proved in
 one induction over every rule:
 
 | field | meaning | intgrah |
@@ -541,9 +541,9 @@ one induction over every rule:
 | `eq : SoundEq Γ t t'` | the two sides have the same approximants at every admissible stage | `HasEquality` |
 | `ty : SoundTy Γ t A` | **semantic typing**: every approximant sits below one that is a `Slot` at an approximant of `A` | `HasFixedness` read through "ideal = set of approximants", with the names added |
 | `pin`, `pin'` | both sides are `Pinned` | fields of `RawTermProperties` |
-| `dir`, `dir'` | both sides are directed across definitionally equal admissible stages (§3) | `HasIdeality`, plus the quotient's stage invariance |
+| `dir` | the left side is directed across definitionally equal admissible stages (§3) | `HasIdeality`, plus the quotient's stage invariance |
 
-Six fields, four notions, and nothing syntactic: the record says only
+Five fields, four notions, and nothing syntactic: the record says only
 what the model adds. `SoundTy` is the *saturating* form and the only
 semantic typing notion. The weaker reading — every approximant is itself
 typed at one of `A` — is `SoundTy.approx`, a consequence: typing is
@@ -583,7 +583,7 @@ uniqueness is derived from it.
 
 They cannot be separated: the four notions (`eq`, `ty`, `pin`, `dir`)
 are one strongly connected component. Reading `X ← Y` as "the proof of
-`X` consumes `Y` at a subterm", eight of the twelve possible edges are
+`X` consumes `Y` at a subterm", nine of the twelve possible edges are
 there.
 
 | | ← `eq` | ← `ty` | ← `pin` | ← `dir` |
@@ -591,7 +591,7 @@ there.
 | **`eq`** | — | yes | yes | yes |
 | **`ty`** | yes | — | yes | yes |
 | **`pin`** | *no* | yes | — | *no* |
-| **`dir`** | *no* | yes | *no* | — |
+| **`dir`** | yes | yes | *no* | — |
 
 Every edge is at a subterm, which is what a simultaneous induction is
 for. The ones that carry the argument:
@@ -623,9 +623,11 @@ for. The ones that carry the argument:
 So the tightest cycles are two long: `eq ↔ ty`, `pin ↔ ty` and
 `dir ↔ ty`.
 
-**Neither `pin` nor `dir` needs `eq`**: the right-hand side's `pin'` and
-`dir'` are built from the *other* side's `ty`, moved across by
-`SoundTy.of_eq`, not from the equation.
+**`pin` does not need `eq`**: the right-hand side's `pin'` is built
+from the *other* side's `ty`, moved across by `SoundTy.of_eq`, not from
+the equation.  The right-hand side's directedness is the left one's,
+moved across the equation (`SoundDir.of_eq`), as intgrah's `symm`
+rebuilds the right side's fixedness through `agrees`.
 
 At the type formers the saturation comes from `SoundTy.of_sort` applied to
 a `TypedAt`, which is what `sound_forallE_typedAt` and friends produce.

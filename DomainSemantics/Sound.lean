@@ -741,6 +741,14 @@ theorem SoundEq.trans {Γ : List Term} {t t' t'' : Term}
     (h : SoundEq Γ t t') (h' : SoundEq Γ t' t'') : SoundEq Γ t t'' :=
   fun _ _ _ hA => (h hA).trans (h' hA)
 
+/-- Directedness moves across `SoundEq`: the two terms have the same
+approximants at every admissible stage, so the bound one of them gives is
+the other's.  This is why `Sound` has no `dir'`. -/
+theorem SoundDir.of_eq {Γ : List Term} {t t' : Term} (hD : SoundDir Γ t)
+    (he : SoundEq Γ t t') : SoundDir Γ t' := fun _ _ _ _ hAdm hAdm₂ W _ _ h₁ h₂ =>
+  have ⟨s, hws, hs, hs₂, hl₁, hl₂⟩ := hD hAdm hAdm₂ W ((he hAdm).2 h₁) ((he hAdm₂).2 h₂)
+  ⟨s, hws, (he hAdm).1 hs, (he hAdm₂).1 hs₂, hl₁, hl₂⟩
+
 -- There is no `Adm.subst`: a judgment is never moved to another context.
 -- intgrah needs `SourceAdmissible.pullback` because his model is a
 -- presheaf and its admissibility carries the decoder fixed-point condition
@@ -3242,11 +3250,13 @@ labels carry the syntax through the model, so the inversion principles of
 
 /-! ## The soundness theorem
 
-Six fields and four notions: the terms have the same approximants
+Five fields and four notions: the terms have the same approximants
 (`SoundEq`, his `HasEquality`), every approximant of the left one is
 below a typed one (`SoundTy`, his `HasFixedness`), both sides are
-`Pinned`, and both are directed across definitionally equal stages
-(`SoundDir`, his `HasIdeality` with stage invariance).  His
+`Pinned`, and the left one is directed across definitionally equal
+stages (`SoundDir`, his `HasIdeality` with stage invariance).  The
+right-hand side's typing and directedness are the left one's, moved
+across `SoundEq` (`SoundTy.of_eq`, `SoundDir.of_eq`).  His
 `HasSubstitution`/`HasRenaming` are `Interp.to_substTerm`/`Interp.weak'`;
 his `PiReady` dissolves into the domain's and the codomain's `SoundDir`;
 his `regular` is never used, here or there. -/
@@ -3264,17 +3274,17 @@ structure Sound (Γ : List Term) (t t' A : Term) : Prop where
   pin : t.Pinned Γ
   /-- And for the right-hand side, which `symm` needs. -/
   pin' : t'.Pinned Γ
-  /-- Directedness and stage invariance (`SoundDir`). -/
+  /-- Directedness and stage invariance (`SoundDir`).  The right-hand
+  side needs no field of its own: `SoundDir.of_eq` moves this one across
+  `eq`. -/
   dir : SoundDir Γ t
-  /-- And for the right-hand side. -/
-  dir' : SoundDir Γ t'
 
 /-- Attach the two `Pinned` conclusions to a lemma that proves the other
 two, so the atoms and the purely structural rules stay one-liners. -/
 theorem and_pinned {Γ : List Term} {t t' A : Term}
     (h : SoundEq Γ t t' ∧ TypedAt Γ t A) (hp : t.Pinned Γ) (hp' : t'.Pinned Γ)
-    (hd : SoundTy Γ t A) (hD : SoundDir Γ t) (hD' : SoundDir Γ t') : Sound Γ t t' A :=
-  ⟨h.1, hd, hp, hp', hD, hD'⟩
+    (hd : SoundTy Γ t A) (hD : SoundDir Γ t) : Sound Γ t t' A :=
+  ⟨h.1, hd, hp, hp', hD⟩
 
 /-- The same, when the type only *filters* -- its approximants are never
 binders, so the typing is already hereditary and saturation is free.
@@ -3282,9 +3292,9 @@ This is every atom and every type former. -/
 theorem and_pinned_filter {Γ : List Term} {t t' A : Term} {u : Bool}
     (h : SoundEq Γ t t' ∧ TypedAt Γ t A) (hp : t.Pinned Γ) (hp' : t'.Pinned Γ)
     (hnb : ∀ {Δ : List Term} {σ ρ : _} {a : TShape}, Interp Δ Γ A σ ρ a → ¬ a.IsBinder)
-    (hct : CodeAt Γ t) (hcA : SoundTy Γ A (.sort u)) (hD : SoundDir Γ t) (hD' : SoundDir Γ t') :
+    (hct : CodeAt Γ t) (hcA : SoundTy Γ A (.sort u)) (hD : SoundDir Γ t) :
     Sound Γ t t' A :=
-  ⟨h.1, .of_typedAt hnb h.2 hct hcA.codeAt, hp, hp', hD, hD'⟩
+  ⟨h.1, .of_typedAt hnb h.2 hct hcA.codeAt, hp, hp', hD⟩
 
 /-- The unit type names itself. -/
 theorem CodeAt.unit {Γ : List Term} {r : Bool} : CodeAt Γ (.unit r) :=
@@ -3682,7 +3692,7 @@ theorem sound_fst_snd_to {Γ : List Term} {A B p : Term} {u v : Bool}
   exact (hlex.trans hΔ hx₁).pair_mk hΔ (hley.trans hΔ hy₂) hwf.1
     hAP.symm (hAP.defeqDF (ihpty.pair_name hAdm hP).symm)
 
-/-- The six conclusions, in one induction over every rule; `design.md`
+/-- The five conclusions, in one induction over every rule; `design.md`
 §5 says why they cannot be separated. -/
 theorem IsDefEq.sound {Γ : List Term} {t t' A : Term}
     (hΓ : ⊢ Γ) (H : Γ ⊢ t ≡ t' : A) : Sound Γ t t' A := by
@@ -3690,99 +3700,86 @@ theorem IsDefEq.sound {Γ : List Term} {t t' A : Term}
   -- structural rules: no stage or valuation changes, so these are pure
   -- bookkeeping on the two conclusions
   | @symm _ _ _ _ hs ih =>
-    obtain ⟨he, hd, hpL, hpR, hD, hD'⟩ := ih hΓ
-    exact ⟨he.symm, hd.of_eq hs he, hpR, hpL, hD', hD⟩
+    obtain ⟨he, hd, hpL, hpR, hD⟩ := ih hΓ
+    exact ⟨he.symm, hd.of_eq hs he, hpR, hpL, hD.of_eq he⟩
   | trans _ _ ih₁ ih₂ =>
     obtain ⟨he₁, hd₁, hp₁, _, hD₁⟩ := ih₁ hΓ
-    obtain ⟨he₂, _, _, hp₂, _, hD₂⟩ := ih₂ hΓ
-    exact ⟨he₁.trans he₂, hd₁, hp₁, hp₂, hD₁, hD₂⟩
+    obtain ⟨he₂, _, _, hp₂⟩ := ih₂ hΓ
+    exact ⟨he₁.trans he₂, hd₁, hp₁, hp₂, hD₁⟩
   | trans' _ _ ih₁ ih₂ =>
     obtain ⟨he₁, hd₁, hp₁, _, hD₁⟩ := ih₁ hΓ
-    obtain ⟨he₂, _, _, hp₂, _, hD₂⟩ := ih₂ hΓ
-    exact ⟨he₁.trans he₂, hd₁, hp₁, hp₂, hD₁, hD₂⟩
+    obtain ⟨he₂, _, _, hp₂⟩ := ih₂ hΓ
+    exact ⟨he₁.trans he₂, hd₁, hp₁, hp₂, hD₁⟩
   -- conversion: only the *type*'s interpretation moves, and `SoundEq` of
   -- the two types is exactly what moves it
   | @defeqDF _ _ _ _ _ _ hAB _ ihAB ih =>
     obtain ⟨heAB⟩ := ihAB hΓ
-    obtain ⟨he, hd, hpL, hpR, hD, hD'⟩ := ih hΓ
-    exact ⟨he, hd.of_tyEq hAB heAB, hpL, hpR, hD, hD'⟩
+    obtain ⟨he, hd, hpL, hpR, hD⟩ := ih hΓ
+    exact ⟨he, hd.of_tyEq hAB heAB, hpL, hpR, hD⟩
   -- everything below is one rule of the induction, each an independent
   -- obligation; `design.md` §5 says what the induction needs where
   -- the slot's typing is `Adm`'s own, read off at the index by `Adm.lookupCanon`
   | @bvar _ _ _ _ hl hA =>
-    have hD := SoundDir.mk (dir_bvar hl) stage_bvar
-    exact ⟨.refl, .bvar hl, trivial, trivial, hD, hD⟩
+    exact ⟨.refl, .bvar hl, trivial, trivial, .mk (dir_bvar hl) stage_bvar⟩
   | sort =>
-    refine ⟨(sound_atom Interp.le_sort .sort' .sort).1, soundTy_sort, trivial, trivial, ?_, ?_⟩ <;>
-      exact .mk (dir_atom Interp.le_sort (fun h => .sort h) trivial) stage_sort
+    exact ⟨(sound_atom Interp.le_sort .sort' .sort).1, soundTy_sort, trivial, trivial,
+      .mk (dir_atom Interp.le_sort (fun h => .sort h) trivial) stage_sort⟩
   | @unit _ r =>
-    refine ⟨(sound_atom Interp.le_unit .sort' (.unit fun x => x)).1, soundTy_unit, trivial, trivial,
-      ?_, ?_⟩ <;> exact .mk (dir_atom Interp.le_unit (fun h => .unit h) trivial) stage_unit
+    exact ⟨(sound_atom Interp.le_unit .sort' (.unit fun x => x)).1, soundTy_unit, trivial, trivial,
+      .mk (dir_atom Interp.le_unit (fun h => .unit h) trivial) stage_unit⟩
   | star =>
     refine and_pinned (sound_of_bot (fun .bot => rfl) (fun .bot => rfl))
-      trivial trivial (.of_bot (by intro _ _ _ _ _ h; cases h; rfl)) ?_ ?_ <;>
-      exact .mk (dir_of_bot fun .bot => rfl) (stage_of_bot fun .bot => rfl)
+      trivial trivial (.of_bot (by intro _ _ _ _ _ h; cases h; rfl))
+      (.mk (dir_of_bot fun .bot => rfl) (stage_of_bot fun .bot => rfl))
   -- the lookup, typed: `SoundEq` moves the query's term along `a ≡ a'`,
   -- and `SoundTy` walks the generator chain of `HasType.lam`
   | @appDF _ A u B v f f' a a' hA hB hff' haa' hBinst ihA ihB ihf iha ihBinst =>
     have hΓA : ⊢ (A :: _) := ⟨hΓ, _, hA.hasType.1⟩
-    obtain ⟨hef, hd_ihf, hpf, hpf', hDf, hDf'⟩ := ihf hΓ
-    obtain ⟨hea, hd_iha, hpa, hpa', hDa, hDa'⟩ := iha hΓ
+    obtain ⟨hef, hd_ihf, hpf, hpf', hDf⟩ := ihf hΓ
+    obtain ⟨hea, hd_iha, hpa, hpa', hDa⟩ := iha hΓ
     refine ⟨sound_app_eq hff' haa' hd_ihf hef hea, ?_, ⟨hpf, hpa⟩, ⟨hpf', hpa'⟩,
       .mk (dir_app hDf.diag hDa.diag)
-        (stage_app (.of_sound hd_ihf) haa'.hasType.1 hDf.stage hDa.stage),
-      .mk (dir_app hDf'.diag hDa'.diag)
-        (stage_app (.of_sound (hd_ihf.of_eq hff' hef)) haa'.hasType.2 hDf'.stage hDa'.stage)⟩
+        (stage_app (.of_sound hd_ihf) haa'.hasType.1 hDf.stage hDa.stage)⟩
     exact sound_app_dom (ihB hΓA).pin hΓ hA.hasType.1 hB.hasType.1 haa'.hasType.1 hd_iha
       hff'.hasType.1 hd_ihf (ihBinst hΓ).ty hDa.diag (ihB hΓA).dir
   | @lamDF _ A A' u B v body body' hAA' hB hbody hbody' hPi ihA ihB ihbody ihbody' ihPi =>
     have hH := IsDefEq.lamDF hAA' hB hbody hbody' hPi
     have hΓA : ⊢ (A :: _) := ⟨hΓ, _, hAA'.hasType.1⟩
     have hΓA' : ⊢ (A' :: _) := ⟨hΓ, _, hAA'.hasType.2⟩
-    obtain ⟨heA, hd_ihA, hpA, hpA', hDA, hDA'⟩ := ihA hΓ
+    obtain ⟨heA, hd_ihA, hpA, hpA', hDA⟩ := ihA hΓ
     have hAc := hd_ihA.codeAt
-    have hAc' := (hd_ihA.of_eq hAA' heA).codeAt
     have hDb := (ihbody hΓA).dir
-    have hDb' := (ihbody' hΓA').dir'
     refine ⟨sound_lam_eq hAA' heA hd_ihA (ihbody hΓA).eq (ihbody' hΓA').eq, ?_,
       ⟨hd_ihA.isTypeAt, hpA, (ihbody hΓA).pin⟩,
       ⟨(hd_ihA.of_eq hAA' heA).isTypeAt, hpA', (ihbody' hΓA').pin'⟩,
       .mk (sound_lam_dir hΓ hAA'.hasType.1 hAc hDA.diag hDb)
-        (stage_lam hH.hasType.1 hAc hDA.stage hDb.stage),
-      .mk (sound_lam_dir hΓ hAA'.hasType.2 hAc' hDA'.diag hDb')
-        (stage_lam hH.hasType.2 hAc' hDA'.stage hDb'.stage)⟩
+        (stage_lam hH.hasType.1 hAc hDA.stage hDb.stage)⟩
     exact sound_lam_dom hAA'.hasType.1 hB hbody.hasType.1 hd_ihA (ihB hΓA).ty (ihB hΓA).dir
       (ihbody hΓA).ty hDb
   -- the two halves proved above
   | forallEDF hAA' hB hB' ihA ihB ihB' =>
     have hH := IsDefEq.forallEDF hAA' hB hB'
-    obtain ⟨heA, hd_ihA, hpA, hpA', hDA, hDA'⟩ := ihA hΓ
+    obtain ⟨heA, hd_ihA, hpA, hpA', hDA⟩ := ihA hΓ
     have hAc := hd_ihA.codeAt
-    have hAc' := (hd_ihA.of_eq hAA' heA).codeAt
     obtain ⟨heB, hd_ihB, hpB, _, hDB⟩ := ihB ⟨hΓ, _, hAA'.hasType.1⟩
-    obtain ⟨heB', hd_ihB', _, hpB', _, hDB'⟩ := ihB' ⟨hΓ, _, hAA'.hasType.2⟩
+    obtain ⟨heB', _, _, hpB'⟩ := ihB' ⟨hΓ, _, hAA'.hasType.2⟩
     refine ⟨sound_forallE_eq hAA' hB hB' heA hd_ihA heB heB', ?_, ⟨hd_ihA.isTypeAt, hpA, hpB⟩,
       ⟨(hd_ihA.of_eq hAA' heA).isTypeAt, hpA', hpB'⟩,
       .mk (sound_forallE_dir hΓ hAA'.hasType.1 hB.hasType.1 hAc hDA.diag hDB)
-        (stage_forallE hH.hasType.1 hAc hDA.stage hDB.stage),
-      .mk (sound_forallE_dir hΓ hAA'.hasType.2 hB'.hasType.2 hAc' hDA'.diag hDB')
-        (stage_forallE hH.hasType.2 hAc' hDA'.stage hDB'.stage)⟩
+        (stage_forallE hH.hasType.1 hAc hDA.stage hDB.stage)⟩
     exact .of_sort (sound_forallE_typedAt hd_ihA hd_ihB hAA'.hasType.1)
       (.forallE hAA'.hasType.1 hB.hasType.1)
   -- Σ now has real rules, mirroring Π, so these are no longer vacuous
   | sigmaDF hAA' hB hB' ihA ihB ihB' =>
     have hH := IsDefEq.sigmaDF hAA' hB hB'
-    obtain ⟨heA, hd_ihA, hpA, hpA', hDA, hDA'⟩ := ihA hΓ
+    obtain ⟨heA, hd_ihA, hpA, hpA', hDA⟩ := ihA hΓ
     have hAc := hd_ihA.codeAt
-    have hAc' := (hd_ihA.of_eq hAA' heA).codeAt
     obtain ⟨heB, hd_ihB, hpB, _, hDB⟩ := ihB ⟨hΓ, _, hAA'.hasType.1⟩
-    obtain ⟨heB', hd_ihB', _, hpB', _, hDB'⟩ := ihB' ⟨hΓ, _, hAA'.hasType.2⟩
+    obtain ⟨heB', _, _, hpB'⟩ := ihB' ⟨hΓ, _, hAA'.hasType.2⟩
     refine ⟨sound_sigma_eq hAA' hB hB' heA hd_ihA heB heB', ?_, ⟨hd_ihA.isTypeAt, hpA, hpB⟩,
       ⟨(hd_ihA.of_eq hAA' heA).isTypeAt, hpA', hpB'⟩,
       .mk (sound_sigma_dir hΓ hAA'.hasType.1 hB.hasType.1 hAc hDA.diag hDB)
-        (stage_sigma hH.hasType.1 hAc hDA.stage hDB.stage),
-      .mk (sound_sigma_dir hΓ hAA'.hasType.2 hB'.hasType.2 hAc' hDA'.diag hDB')
-        (stage_sigma hH.hasType.2 hAc' hDA'.stage hDB'.stage)⟩
+        (stage_sigma hH.hasType.1 hAc hDA.stage hDB.stage)⟩
     exact .of_sort (sound_sigma_typedAt hd_ihA hd_ihB hAA'.hasType.1)
       (.sigma hAA'.hasType.1 hB.hasType.1)
   | @pairDF _ A A' u B v B' a a' b b' hAA' hB hB' haa' hbb' hBa hSg
@@ -3790,54 +3787,48 @@ theorem IsDefEq.sound {Γ : List Term} {t t' A : Term}
     have hH := IsDefEq.pairDF hAA' hB hB' haa' hbb' hBa hSg
     have hΓA : ⊢ (A :: _) := ⟨hΓ, _, hAA'.hasType.1⟩
     have hΓA' : ⊢ (A' :: _) := ⟨hΓ, _, hAA'.hasType.2⟩
-    obtain ⟨heA, hd_ihA, hpA, hpA', hDA, hDA'⟩ := ihA hΓ
+    obtain ⟨heA, hd_ihA, hpA, hpA', hDA⟩ := ihA hΓ
     obtain ⟨_, hd_ihB, hpB, _, hDB⟩ := ihB hΓA
-    obtain ⟨_, hd_ihB', _, hpB', _, hDB'⟩ := ihB' hΓA'
-    obtain ⟨hea, hd_iha, hpa, hpa', hDa, hDa'⟩ := iha hΓ
-    obtain ⟨_, hd_ihb, hpb, hpb', hDb, hDb'⟩ := ihb hΓ
+    obtain ⟨heB', _, _, hpB', hDB'⟩ := ihB' hΓA'
+    obtain ⟨hea, hd_iha, hpa, hpa', hDa⟩ := iha hΓ
+    obtain ⟨_, hd_ihb, hpb, hpb', hDb⟩ := ihb hΓ
     refine ⟨?_, ?_, ⟨hd_ihA.isTypeAt, hpA, hpB, hpa, hpb⟩,
       ⟨(hd_ihA.of_eq hAA' heA).isTypeAt, hpA', hpB', hpa', hpb'⟩,
       .mk (dir_pair hDA.diag hDB.diag hDa.diag hDb.diag)
-        (stage_pair hH.hasType.1 hDA.stage hDB.stage hDa.stage hDb.stage),
-      .mk (dir_pair hDA'.diag hDB'.diag hDa'.diag hDb'.diag)
-        (stage_pair hH.hasType.2 hDA'.stage hDB'.stage hDa'.stage hDb'.stage)⟩
-    · exact sound_pair_eq hAA' haa' hDB.stage hDB'.stage heA hea (ihb hΓ).eq (ihB hΓA).eq
+        (stage_pair hH.hasType.1 hDA.stage hDB.stage hDa.stage hDb.stage)⟩
+    · exact sound_pair_eq hAA' haa' hDB.stage (hDB'.of_eq heB').stage heA hea (ihb hΓ).eq (ihB hΓA).eq
         (ihB' hΓA').eq
     exact sound_pair_dom hΓ hAA'.hasType.1 hB.hasType.1 haa'.hasType.1 hbb'.hasType.1 hpB hd_ihA
       hd_iha hd_ihb (ihB hΓA).ty hDA.diag hDa.diag hDB
   | fstDF _ _ _ _ _ ih =>
-    obtain ⟨he, hd, hp, hp', hD, hD'⟩ := ih hΓ
+    obtain ⟨he, hd, hp, hp', hD⟩ := ih hΓ
     exact and_pinned (sound_fst he hd) hp hp' (sound_fst_dom hd)
-      (.mk (dir_fst hD.diag) (stage_fst hD.stage)) (.mk (dir_fst hD'.diag) (stage_fst hD'.stage))
+      (.mk (dir_fst hD.diag) (stage_fst hD.stage))
   | @sndDF _ A u B v p p' hA hB hpp' hBfst ihA ihB ihp ihBfst =>
     have hΓA : ⊢ (A :: _) := ⟨hΓ, _, hA.hasType.1⟩
     have hfst := fstDF hA hB hpp'.hasType.1
-    obtain ⟨hep, hd_ihp, hpp, hpp2, hD, hD'⟩ := ihp hΓ
+    obtain ⟨hep, hd_ihp, hpp, hpp2, hD⟩ := ihp hΓ
     refine ⟨sound_snd_eq hA hB hpp' hd_ihp hep, ?_, hpp, hpp2,
-      .mk (dir_snd hD.diag) (stage_snd (.of_sound hd_ihp) hfst hD.stage),
-      .mk (dir_snd hD'.diag)
-        (stage_snd (.of_sound (hd_ihp.of_eq hpp' hep)) (fstDF hA hB hpp'.hasType.2) hD'.stage)⟩
+      .mk (dir_snd hD.diag) (stage_snd (.of_sound hd_ihp) hfst hD.stage)⟩
     exact sound_snd_dom (ihB hΓA).pin hΓ hA hB hfst (sound_fst_dom hd_ihp) hd_ihp (ihBfst hΓ).ty
       (dir_fst hD.diag) (ihB hΓA).dir
   -- padded with typings of both sides, so `SoundTy` is the IH for the
   -- left-hand side and only `SoundEq` has content
   | @beta _ A u e B e' hA hbe he' hredex _ ihA ihe ihe' ihredex ihrhs =>
     have hΓA : ⊢ (A :: _) := ⟨hΓ, _, hA.hasType.1⟩
-    refine ⟨?_, (ihredex hΓ).ty, (ihredex hΓ).pin, (ihrhs hΓ).pin, (ihredex hΓ).dir,
-      (ihrhs hΓ).dir⟩
+    refine ⟨?_, (ihredex hΓ).ty, (ihredex hΓ).pin, (ihrhs hΓ).pin, (ihredex hΓ).dir⟩
     exact sound_beta (ihe hΓA).pin hΓ hA.hasType.1 hbe.hasType.1 he'.hasType.1 (ihA hΓ).ty
       (ihe' hΓ).ty (ihe hΓA).dir (ihe' hΓ).dir.diag
   | @eta _ A B e he hexp ihe ihexp =>
     obtain ⟨v, hPi⟩ := he.isType hΓ
     obtain ⟨u, hA⟩ := hPi.forallE_dom
-    refine ⟨fun Δ σ ρ hAdm m => ?_, (ihexp hΓ).ty, (ihexp hΓ).pin, (ihe hΓ).pin, (ihexp hΓ).dir,
-      (ihe hΓ).dir⟩
+    refine ⟨fun Δ σ ρ hAdm m => ?_, (ihexp hΓ).ty, (ihexp hΓ).pin, (ihe hΓ).pin, (ihexp hΓ).dir⟩
     refine ⟨fun h => ?_, fun h => ?_⟩
     · exact sound_eta_to hΓ hA he.hasType.1 (ihe hΓ).ty (ihe hΓ).dir.diag hAdm h
     · exact sound_eta_of hΓ hA (ihe hΓ).ty hAdm h
   | @unit_eta _ _ r _ ih =>
     refine and_pinned (sound_of_bot_at ?_ ?_ ?_) trivial (ih hΓ).pin (.of_bot ?_)
-      (.mk (dir_of_bot fun .bot => rfl) (stage_of_bot fun .bot => rfl)) (ih hΓ).dir
+      (.mk (dir_of_bot fun .bot => rfl) (stage_of_bot fun .bot => rfl))
     · refine (sound_of_bot (t := .star r) (t' := .star r) (A := .unit r) ?_ ?_).2
       · exact fun .bot => rfl
       · exact fun .bot => rfl
@@ -3849,7 +3840,7 @@ theorem IsDefEq.sound {Γ : List Term} {t t' A : Term}
   | @pair_fst _ A u B v a b hA hB ha hb hfst ihA _ iha _ ihlhs =>
     have he := sound_pair_fst (B := B) (b := b) hA.hasType.1 ha.hasType.1
       (ihA hΓ).ty (iha hΓ).ty
-    exact ⟨he, (ihlhs hΓ).ty, (ihlhs hΓ).pin, (iha hΓ).pin, (ihlhs hΓ).dir, (iha hΓ).dir⟩
+    exact ⟨he, (ihlhs hΓ).ty, (ihlhs hΓ).pin, (iha hΓ).pin, (ihlhs hΓ).dir⟩
   | @pair_snd _ A u B v a b hA hB ha hb hsnd ihA ihB iha ihb ihlhs =>
     -- `snd`'s rule is a query at `fst`, so this case needs the β-rule for
     -- `fst` as well, which its own premises give
@@ -3860,7 +3851,7 @@ theorem IsDefEq.sound {Γ : List Term} {t t' A : Term}
     have he := sound_pair_snd (B := B) (v := v) hΓ hA.hasType.1 hB.hasType.1
       ha.hasType.1 (ihB ⟨hΓ, _, hA.hasType.1⟩).pin hfst (ihA hΓ).ty (iha hΓ).ty (ihb hΓ).ty
       (iha hΓ).dir.diag
-    exact ⟨he, (ihlhs hΓ).ty, (ihlhs hΓ).pin, (ihb hΓ).pin, (ihlhs hΓ).dir, (ihb hΓ).dir⟩
+    exact ⟨he, (ihlhs hΓ).ty, (ihlhs hΓ).pin, (ihb hΓ).pin, (ihlhs hΓ).dir⟩
   | @fst_snd Γ A u B v p hA hB hp hpair _ ihB ihp ihpair =>
     -- both directions of Σ's η, against the one condition the subject's
     -- syntax does not give: a pair-approximant's name is the subject's
@@ -3872,109 +3863,96 @@ theorem IsDefEq.sound {Γ : List Term} {t t' A : Term}
       -- because the saturated one names it (`design.md` §6)
       exact ⟨sound_fst_snd_to hA.hasType.1 hB.hasType.1 hp (ihp hΓ).ty (ihp hΓ).dir.diag hAdm,
         sound_fst_snd_of hA.hasType.1 hB.hasType.1 hp (ihp hΓ).ty (ihB hΓA).dir hAdm⟩
-    exact ⟨he, (ihpair hΓ).ty, (ihpair hΓ).pin, (ihp hΓ).pin, (ihpair hΓ).dir, (ihp hΓ).dir⟩
+    exact ⟨he, (ihpair hΓ).ty, (ihpair hΓ).pin, (ihp hΓ).pin, (ihpair hΓ).dir⟩
   | nat =>
-    refine ⟨(sound_atom Interp.le_nat .sort' .nat).1, soundTy_nat, trivial, trivial, ?_, ?_⟩ <;>
-      exact .mk (dir_atom Interp.le_nat (fun h => .nat h) trivial) stage_nat
+    exact ⟨(sound_atom Interp.le_nat .sort' .nat).1, soundTy_nat, trivial, trivial,
+      .mk (dir_atom Interp.le_nat (fun h => .nat h) trivial) stage_nat⟩
   | zero =>
-    refine ⟨(sound_atom Interp.le_zero .nat' .zero).1, soundTy_zero, trivial, trivial, ?_, ?_⟩ <;>
-      exact .mk (dir_atom Interp.le_zero (fun h => .zero h) trivial) stage_zero
+    exact ⟨(sound_atom Interp.le_zero .nat' .zero).1, soundTy_zero, trivial, trivial,
+      .mk (dir_atom Interp.le_zero (fun h => .zero h) trivial) stage_zero⟩
   | succDF _ ih =>
-    obtain ⟨he, hd, hp, hp', hD, hD'⟩ := ih hΓ
+    obtain ⟨he, hd, hp, hp', hD⟩ := ih hΓ
     exact and_pinned_filter (sound_succ he hd) hp hp'
       (fun ha => TShape.not_binder_of_le ha.le_nat id)
-      (.of_nat (sound_succ he hd).2) soundTy_nat
-      (.mk (dir_succ hD.diag) (stage_succ hD.stage)) (.mk (dir_succ hD'.diag) (stage_succ hD'.stage))
+      (.of_nat (sound_succ he hd).2) soundTy_nat (.mk (dir_succ hD.diag) (stage_succ hD.stage))
   | @natCaseDF _ v C C' M M' a a' b b' hCC' hMM' haa' hbb' hCM ihC ihM iha ihb ihCM =>
     have hH := IsDefEq.natCaseDF hCC' hMM' haa' hbb' hCM
     have hΓN : ⊢ (.nat :: _) := ⟨hΓ, _, .nat⟩
-    obtain ⟨heM, hd_ihM, hpM, hpM', hDM, hDM'⟩ := ihM hΓ
+    obtain ⟨heM, hd_ihM, hpM, hpM', hDM⟩ := ihM hΓ
     obtain ⟨_, hd_ihC, hpC, hpC', hDC⟩ := ihC hΓN
-    obtain ⟨_, hd_iha, hpa, hpa', hDa, hDa'⟩ := iha hΓ
-    obtain ⟨_, hd_ihb, hpb, hpb', hDb, hDb'⟩ := ihb hΓN
+    obtain ⟨_, hd_iha, hpa, hpa', hDa⟩ := iha hΓ
+    obtain ⟨_, hd_ihb, hpb, hpb', hDb⟩ := ihb hΓN
     have hMty := hd_ihM.typedAt
     have hMty' := (hd_ihM.of_eq hMM' heM).typedAt
     refine ⟨sound_natCase hMM' heM hd_ihM (iha hΓ).eq (ihb hΓN).eq, ?_,
       ⟨hMty, hpM, hpa, hpb⟩, ⟨hMty', hpM', hpa', hpb'⟩,
       .mk (dir_natCase hΓ hMty hDM.diag hDa.diag hDb)
-        (stage_natCase hH.hasType.1 hMty hDM.stage hDa.stage hDb.stage),
-      .mk (dir_natCase hΓ hMty' hDM'.diag hDa'.diag hDb')
-        (stage_natCase hH.hasType.2 hMty' hDM'.stage hDa'.stage hDb'.stage)⟩
+        (stage_natCase hH.hasType.1 hMty hDM.stage hDa.stage hDb.stage)⟩
     exact sound_natCase_dom hΓ (ihC hΓN).pin hCC'.hasType.1 haa'.hasType.1 hbb'.hasType.1
       (ihCM hΓ).ty (iha hΓ).ty (ihb hΓN).ty hd_ihM hDM.diag hDC.stage
   -- the computation rules again: padded, so `SoundTy` is an IH
   | natCase_zero _ _ _ _ _ iha _ ihredex =>
-    exact ⟨sound_natCase_zero, (ihredex hΓ).ty, (ihredex hΓ).pin, (iha hΓ).pin, (ihredex hΓ).dir,
-      (iha hΓ).dir⟩
+    exact ⟨sound_natCase_zero, (ihredex hΓ).ty, (ihredex hΓ).pin, (iha hΓ).pin, (ihredex hΓ).dir⟩
   | @natCase_succ _ C v n a b _ hn _ hb _ _ _ ihn _ ihb ihredex ihrhs =>
-    refine ⟨?_, (ihredex hΓ).ty, (ihredex hΓ).pin, (ihrhs hΓ).pin, (ihredex hΓ).dir,
-      (ihrhs hΓ).dir⟩
+    refine ⟨?_, (ihredex hΓ).ty, (ihredex hΓ).pin, (ihrhs hΓ).pin, (ihredex hΓ).dir⟩
     exact sound_natCase_succ (ihb ⟨hΓ, _, .nat⟩).pin hΓ hn.hasType.1 hb.hasType.1 (ihn hΓ).ty
       (ihredex hΓ).pin.1 (ihn hΓ).dir.diag (ihb ⟨hΓ, _, .nat⟩).dir.stage
   | @YDF _ A A' u b b' hAA' hb hb' ihA ihb ihb' =>
     have hΓA : ⊢ (A :: _) := ⟨hΓ, _, hAA'.hasType.1⟩
     have hΓA' : ⊢ (A' :: _) := ⟨hΓ, _, hAA'.hasType.2⟩
     have hYY' : _ ⊢ .Y A b ≡ .Y A' b' : A := .YDF hAA' hb hb'
-    obtain ⟨heA, hd_ihA, hpA, hpA', hDA, hDA'⟩ := ihA hΓ
+    obtain ⟨heA, hd_ihA, hpA, hpA', hDA⟩ := ihA hΓ
     have hDb := (ihb hΓA).dir
-    have hDb' := (ihb' hΓA').dir'
-    have htyA' := hd_ihA.of_eq hAA' heA
+    have hDb' := (ihb' hΓA').dir.of_eq (ihb' hΓA').eq
     have htyb' := (ihb' hΓA').ty.of_eq hb' (ihb' hΓA').eq
     refine ⟨?_, ?_, ⟨hd_ihA.isTypeAt, hpA, (ihb hΓA).pin⟩,
       ⟨(hd_ihA.of_eq hAA' heA).isTypeAt, hpA', (ihb' hΓA').pin'⟩,
-      .mk (dir_Y hDA.diag hDb.diag) (stage_Y hYY'.hasType.1 hDA.stage hDb.stage),
-      .mk (dir_Y hDA'.diag hDb'.diag) (stage_Y hYY'.hasType.2 hDA'.stage hDb'.stage)⟩
+      .mk (dir_Y hDA.diag hDb.diag) (stage_Y hYY'.hasType.1 hDA.stage hDb.stage)⟩
     · exact sound_Y_eq hΓ hAA' hYY' hb hb' heA hd_ihA (ihb hΓA).ty (ihb hΓA).eq htyb'
         (ihb' hΓA').eq.symm hDb.stage hDb'.stage
     exact sound_Y_dom hΓ hAA'.hasType.1 hYY'.hasType.1 hd_ihA hb.hasType.1 (ihb hΓA).ty
   | @Y_unfold _ A u b hA hb hY hunf ihA ihb ihY ihrhs =>
-    refine ⟨?_, (ihY hΓ).ty, (ihY hΓ).pin, (ihrhs hΓ).pin, (ihY hΓ).dir, (ihrhs hΓ).dir⟩
+    refine ⟨?_, (ihY hΓ).ty, (ihY hΓ).pin, (ihrhs hΓ).pin, (ihY hΓ).dir⟩
     exact sound_Y_unfold hΓ (ihb ⟨hΓ, _, hA.hasType.1⟩).pin hA.hasType.1 hb.hasType.1 hY.hasType.1
       (ihA hΓ).ty (ihY hΓ).ty (ihY hΓ).dir.diag
   | idDF hAA' haa' hbb' ihA iha ihb =>
-    have ha' := hAA'.defeqDF haa'.hasType.2
-    have hb' := hAA'.defeqDF hbb'.hasType.2
     exact and_pinned_filter (sound_id hAA' haa' hbb') trivial trivial
       (fun ha => TShape.not_binder_of_le ha.le_sort id)
       (.id hAA'.hasType.1 haa'.hasType.1 hbb'.hasType.1) soundTy_sort
       (.mk (dir_id hAA'.hasType.1 haa'.hasType.1 hbb'.hasType.1)
         (stage_id hAA'.hasType.1 haa'.hasType.1 hbb'.hasType.1))
-      (.mk (dir_id hAA'.hasType.2 ha' hb') (stage_id hAA'.hasType.2 ha' hb'))
   | reflDF hA haa' hid _ iha =>
     refine and_pinned_filter (sound_refl hA haa' hid) trivial
       trivial (fun ha => TShape.not_binder_of_le ha.le_id id)
       .refl (.of_sort (sound_id hA haa' haa').2
-        (.id hA haa'.hasType.1 haa'.hasType.1)) ?_ ?_ <;> exact .mk dir_refl stage_refl
+        (.id hA haa'.hasType.1 haa'.hasType.1)) (.mk dir_refl stage_refl)
   | @trDF _ A A' u a a' b b' v C C' X X' r H H' hAA' haa' hbb' hC hC' hXX' hHH' hCb hid
       ihA iha ihb ihC ihC' ihX ihH =>
     have hH := IsDefEq.trDF hAA' haa' hbb' hC hC' hXX' hHH' hCb hid
     have hΓA : ⊢ (A :: _) := ⟨hΓ, _, hAA'.hasType.1⟩
     have hΓA' : ⊢ (A' :: _) := ⟨hΓ, _, hAA'.hasType.2⟩
-    obtain ⟨heA, hd_ihA, hpA, hpA', hDA, hDA'⟩ := ihA hΓ
-    obtain ⟨_, hd_iha, hpa, hpa', hDa, hDa'⟩ := iha hΓ
-    obtain ⟨_, hd_ihb, hpb, hpb', hDb, hDb'⟩ := ihb hΓ
+    obtain ⟨heA, hd_ihA, hpA, hpA', hDA⟩ := ihA hΓ
+    obtain ⟨_, hd_iha, hpa, hpa', hDa⟩ := iha hΓ
+    obtain ⟨_, hd_ihb, hpb, hpb', hDb⟩ := ihb hΓ
     obtain ⟨_, hd_ihC, hpC, _, hDC⟩ := ihC hΓA
-    obtain ⟨_, hd_ihC', _, hpC', _, hDC'⟩ := ihC' hΓA'
-    obtain ⟨_, hd_ihX, hpX, hpX', hDX, hDX'⟩ := ihX hΓ
+    obtain ⟨heC', _, _, hpC', hDC'⟩ := ihC' hΓA'
+    obtain ⟨_, hd_ihX, hpX, hpX', hDX⟩ := ihX hΓ
     refine ⟨?_, ?_, ⟨hd_ihA.isTypeAt, hpA, hpa, hpb, hpC, hpX⟩,
       ⟨(hd_ihA.of_eq hAA' heA).isTypeAt, hpA', hpa', hpb', hpC', hpX'⟩,
       .mk (dir_tr hAA'.hasType.1 hbb'.hasType.1 hDA.diag hDa.diag hDb.diag hDC.diag hDX.diag)
-        (stage_tr hH.hasType.1 hDA.stage hDa.stage hDb.stage hDC.stage hDX.stage),
-      .mk (dir_tr hAA'.hasType.2 (hAA'.defeqDF hbb'.hasType.2) hDA'.diag hDa'.diag hDb'.diag
-          hDC'.diag hDX'.diag)
-        (stage_tr hH.hasType.2 hDA'.stage hDa'.stage hDb'.stage hDC'.stage hDX'.stage)⟩
+        (stage_tr hH.hasType.1 hDA.stage hDa.stage hDb.stage hDC.stage hDX.stage)⟩
     · exact sound_tr_eq hΓ hAA' haa' hbb' hC hC' hXX' hHH' heA (iha hΓ).eq (ihb hΓ).eq
-        (ihC hΓA).eq (ihC' hΓA').eq (ihX hΓ).eq hDC.stage hDC'.stage
+        (ihC hΓA).eq (ihC' hΓA').eq (ihX hΓ).eq hDC.stage (hDC'.of_eq heC').stage
     exact sound_tr_dom hΓ hpC hAA'.hasType.1 haa'.hasType.1 hbb'.hasType.1 hC.hasType.1
       hXX'.hasType.1 hHH'.hasType.1 (ihb hΓ).ty hDb.diag
   | @tr_refl _ A u a v C X r hA ha hC hx htr ihA iha ihC ihx ihtr =>
-    refine ⟨?_, (ihtr hΓ).ty, (ihtr hΓ).pin, (ihx hΓ).pin, (ihtr hΓ).dir, (ihx hΓ).dir⟩
+    refine ⟨?_, (ihtr hΓ).ty, (ihtr hΓ).pin, (ihx hΓ).pin, (ihtr hΓ).dir⟩
     exact sound_tr_refl_eq (ihC ⟨hΓ, _, hA⟩).pin hΓ hA ha hC (iha hΓ).ty (ihC ⟨hΓ, _, hA⟩).ty
       (ihx hΓ).ty (iha hΓ).dir.diag
   -- both sides are typed at a proposition, so both collapse to `⊥`
   | proofIrrel _ _ _ ih₁ ih₂ ih₃
   refine and_pinned (sound_of_bot_at (ih₂ hΓ).ty.typedAt ?_ ?_) (ih₂ hΓ).pin (ih₃ hΓ).pin
-    (.of_bot ?_) (ih₂ hΓ).dir (ih₃ hΓ).dir
+    (.of_bot ?_) (ih₂ hΓ).dir
   · intro _ _ _ hAdm _ h
     exact h.eq_bot_of_prop (ih₁ hΓ).ty (ih₂ hΓ).ty hAdm
   · intro _ _ _ hAdm _ h
