@@ -48,11 +48,6 @@ theorem symm : LabelEq Δ A a A' a' → LabelEq Δ A' a' A a
 theorem trans : LabelEq Δ A a A' a' → LabelEq Δ A' a' A'' a'' → LabelEq Δ A a A'' a''
   | ⟨⟨u, h1⟩, h2⟩, ⟨⟨_, h3⟩, h4⟩ => ⟨⟨u, h1.trans' h3⟩, h2.trans (h1.symm.defeqDF h4)⟩
 
-/-- Labels are stable under typed substitution. -/
-theorem subst (hΘ : ⊢ Θ) (W : Ctx.SubstEq Θ τ τ Δ) :
-    LabelEq Δ A a A' a' → LabelEq Θ (A.subst τ) (a.subst τ) (A'.subst τ) (a'.subst τ)
-  | ⟨⟨u, h1⟩, h2⟩ => ⟨⟨u, h1.subst hΘ W⟩, h2.subst hΘ W⟩
-
 theorem right : LabelEq Δ A a A' a' → LabelEq Δ A' a A' a'
   | ⟨⟨u, h1⟩, h2⟩ => ⟨⟨u, h1.hasType.2⟩, h1.defeqDF h2⟩
 
@@ -77,10 +72,6 @@ theorem refl_l : TyEq Δ A A' → TyEq Δ A A
 
 theorem refl_r : TyEq Δ A A' → TyEq Δ A' A'
   | ⟨u, h⟩ => ⟨u, h.hasType.2⟩
-
-theorem subst (hΘ : ⊢ Θ) (W : Ctx.SubstEq Θ τ τ Δ) :
-    TyEq Δ A A' → TyEq Θ (A.subst τ) (A'.subst τ)
-  | ⟨u, h⟩ => ⟨u, h.subst hΘ W⟩
 
 /-- **Retyping along the equation.**  The conclusion does not mention the
 sort level, so the witness is destructured rather than chosen — which is
@@ -149,16 +140,10 @@ theorem trans : IdLabelEq Δ A a b A' a' b' → IdLabelEq Δ A' a' b' A'' a'' b'
   | ⟨⟨u, h1⟩, h2, h3⟩, ⟨⟨_, h4⟩, h5, h6⟩ =>
     ⟨⟨u, h1.trans' h4⟩, h2.trans (h1.symm.defeqDF h5), h3.trans (h1.symm.defeqDF h6)⟩
 
-theorem subst (hΘ : ⊢ Θ) (W : Ctx.SubstEq Θ τ τ Δ) :
-    IdLabelEq Δ A a b A' a' b' →
-    IdLabelEq Θ (A.subst τ) (a.subst τ) (b.subst τ) (A'.subst τ) (a'.subst τ) (b'.subst τ)
-  | ⟨⟨u, h1⟩, h2, h3⟩ => ⟨⟨u, h1.subst hΘ W⟩, h2.subst hΘ W, h3.subst hΘ W⟩
-
 end IdLabelEq
 
 /-- **A query term is stable at a label.**  Reading the term at the stage
-and at any later stage out of `Γ` gives two terms equal *at the label*, and
-this stays true under any substitution of the ambient context.
+along any substitution equal to `σ` gives terms equal *at the label*.
 
 This is what an `app` or `snd` clause carries in place of "the argument has
 type `A₀` in `Γ`, and the label is `A₀` at the stage".  The two are
@@ -166,90 +151,59 @@ interderivable where the argument's typing is at hand (`Stable.of_typed`),
 but only this one survives a move to a *smaller* context: strengthening a
 typing out of `Γ'` is not available in this syntax, while the stages a
 smaller context admits extend to ones the larger context admits
-(`Ctx.SubstEq.extend`).  The quantification over later ambient
-substitutions is the same device `Shape.Compat` uses, and for the same
-reason: a property of a stage has to be stable under the stage moving. -/
+(`Ctx.SubstEq.extend`).  The stage `Δ` itself never moves. -/
 def Stable (Δ Γ : List Term) (σ : Subst) (a A : Term) : Prop :=
-  ∀ ⦃Θ τ σ₂⦄, ⊢ Θ → Ctx.SubstEq Θ τ τ Δ → Ctx.SubstEq Θ (σ.comp τ) σ₂ Γ →
-    Θ ⊢ a.subst (σ.comp τ) ≡ a.subst σ₂ : A.subst τ
+  ∀ ⦃σ₂⦄, ⊢ Δ → Ctx.SubstEq Δ σ σ₂ Γ → Δ ⊢ a.subst σ ≡ a.subst σ₂ : A
 
 namespace Stable
 
 /-- The usual way to get one: the term is typed in `Γ`, and the label is
 that type at the stage. -/
 theorem of_typed (ha : Γ ⊢ a : A₀) (hTy : TyEq Δ A (A₀.subst σ)) :
-    Stable Δ Γ σ a A := by
-  intro Θ τ σ₂ hΘ V W
-  have hT : TyEq Θ (A.subst τ) (A₀.subst (σ.comp τ)) := by
-    have := hTy.subst hΘ V; rwa [subst_subst] at this
-  exact hT.symm.defeqDF (ha.subst' hΘ W)
+    Stable Δ Γ σ a A := fun _ hΔ W => hTy.symm.defeqDF (ha.subst' hΔ W)
 
 /-- What the clauses use it for: the query term moves with the stage. -/
 theorem move (hΔ : ⊢ Δ) (H : Stable Δ Γ σ a A) (W : Ctx.SubstEq Δ σ σ₂ Γ) :
-    Δ ⊢ a.subst σ ≡ a.subst σ₂ : A := by
-  have h := H hΔ (.id hΔ) (σ₂ := σ₂) (by rwa [Subst.comp_id])
-  rwa [Subst.comp_id, subst_id] at h
+    Δ ⊢ a.subst σ ≡ a.subst σ₂ : A := H hΔ W
 
 /-- The label moves by a `TyEq`. -/
 theorem retype (hTy : TyEq Δ A A') (H : Stable Δ Γ σ a A) : Stable Δ Γ σ a A' :=
-  fun _ _ _ hΘ V W => (hTy.subst hΘ V).defeqDF (H hΘ V W)
-
-/-- Along a substitution of the ambient context — immediate, since that is
-what the definition quantifies over. -/
-theorem subst (V : Ctx.SubstEq Θ τ₀ τ₀ Δ) (H : Stable Δ Γ σ a A) :
-    Stable Θ Γ (σ.comp τ₀) a (A.subst τ₀) := by
-  intro Ξ τ σ₂ hΞ V' W
-  rw [Subst.comp_assoc] at W
-  have h := H hΞ (V'.comp' hΞ V) W
-  rw [Subst.comp_assoc, subst_subst]
-  exact h
+  fun _ hΔ W => hTy.defeqDF (H hΔ W)
 
 /-- To a definitionally equal context. -/
 theorem ctx (W₀ : Ctx.SubstEq Γ' .id .id Γ) (H : Stable Δ Γ σ a A) :
     Stable Δ Γ' σ a A := by
-  intro Θ τ σ₂ hΘ V W
-  have hW := W.comp' hΘ W₀
+  intro σ₂ hΔ W
+  have hW := W.comp' hΔ W₀
   rw [Subst.id_comp, Subst.id_comp] at hW
-  exact H hΘ V hW
+  exact H hΔ hW
 
-/-- At a later stage. -/
+/-- Along an equal substitution. -/
 theorem stage (W₀ : Ctx.SubstEq Δ σ σ₂ Γ) (H : Stable Δ Γ σ a A) :
-    Stable Δ Γ σ₂ a A := by
-  intro Θ τ σ₃ hΘ V W
-  have hmid : Ctx.SubstEq Θ (σ.comp τ) (σ₂.comp τ) Γ := V.comp' hΘ W₀
-  exact (H hΘ V hmid).symm.trans (H hΘ V (hmid.trans hΘ W))
+    Stable Δ Γ σ₂ a A := fun _ hΔ W => (H hΔ W₀).symm.trans (H hΔ (W₀.trans hΔ W))
 
 /-- Into a larger context, the term lifted along it. -/
 theorem weak' (hΓ : ⊢ Γ) (WΓ : Ctx.Lift' l Γ Γ')
     (H : Stable Δ Γ (σ'.lift_l l) a A) : Stable Δ Γ' σ' (a.lift' l) A := by
-  intro Θ τ σ₂ hΘ V W
-  have hW := W.lift_l WΓ hΓ
-  rw [Subst.lift_l_comp] at hW
-  simp only [subst_lift', Subst.lift_l_comp]
-  exact H hΘ V hW
+  intro σ₂ hΔ W
+  simp only [subst_lift']
+  exact H hΔ (W.lift_l WΓ hΓ)
 
 /-- And back down, which is the point: the label is a statement about the
 ambient context, and the stages the smaller context admits are the larger
 one's, restricted. -/
 theorem unweak (WΓ : Ctx.Lift' l Γ Γ') (hd : Ctx.SubstEq Δ σ' σ' Γ')
     (H : Stable Δ Γ' σ' (a.lift' l) A) : Stable Δ Γ (σ'.lift_l l) a A := by
-  intro Θ τ σ₂ hΘ V W
-  rw [← Subst.lift_l_comp] at W
-  obtain ⟨σ₂', W', rfl⟩ := (V.comp hΘ hd).extend WΓ W
-  have h := H hΘ V W'
-  rw [subst_lift', subst_lift'] at h
-  rw [← Subst.lift_l_comp]
-  exact h
+  intro σ₂ hΔ W
+  obtain ⟨σ₂', W', rfl⟩ := hd.extend WΓ W
+  have h := H hΔ W'
+  rwa [subst_lift', subst_lift'] at h
 
 /-- Under a substitution of the term's own context. -/
 theorem substTerm (Wθ : Ctx.SubstEq Γ' θ θ Γ) (H : Stable Δ Γ (θ.comp σ) a A) :
     Stable Δ Γ' σ (a.subst θ) A := by
-  intro Θ τ σ₂ hΘ V W
-  have hW : Ctx.SubstEq Θ ((θ.comp σ).comp τ) (θ.comp σ₂) Γ := by
-    rw [Subst.comp_assoc]; exact W.comp' hΘ Wθ
-  have h := H hΘ V hW
-  rw [Subst.comp_assoc] at h
+  intro σ₂ hΔ W
   simp only [subst_subst]
-  exact h
+  exact H hΔ (W.comp' hΔ Wθ)
 
 end Stable

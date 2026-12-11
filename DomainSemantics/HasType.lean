@@ -83,13 +83,6 @@ theorem Shape.IsNumeral.lower {Δ : List Term} {n} {v v' : Shape n}
   | zero => match v' with | .bot => exact .bot | .zero => exact .zero
   | succ _ ih => match v' with | .bot => exact .bot | .succ w' => exact .succ (ih hle)
 
-theorem Shape.IsNumeral.subst {τ : Subst} {n} {v : Shape n} (h : v.IsNumeral) :
-    (v.subst τ).IsNumeral := by
-  induction h with
-  | bot => rw [subst_bot]; exact .bot
-  | zero => exact .zero
-  | succ _ ih => exact .succ ih
-
 /-! ## The lookup is coherent
 
 What the relational lookup owes and `popl27` does not: `popl27`'s lookup is a
@@ -337,11 +330,8 @@ theorem TEvaluates.compat {Δ : List Term} (hΔ : ⊢ Δ) {n} {f : ShapeFun n} {
   | bot => exact TShape.Compat.bot_right
   | entry e' he' hlab' hin' =>
     refine (TShape.Compat.T (n := n)).2 ?_
-    have := hf e he e' he' Δ .id hΔ (.id hΔ) ?_ ?_
-    · simpa using this
-    · simpa using hlab.trans hlab'.symm
-    have := TShape.Compat.of_common_upper hΔ hwx hin hin'
-    simpa using (TShape.Compat.T (n := n)).1 this
+    refine hf e he e' he' (hlab.trans hlab'.symm) ?_
+    exact (TShape.Compat.T (n := n)).1 (TShape.Compat.of_common_upper hΔ hwx hin hin')
   | lower hle _ ih => exact ih.anti_right hΔ hle
   | join _ _ _ ih₁ ih₂ => exact ((ih₁.symm hΔ).join hΔ (ih₂.symm hΔ)).symm hΔ
 
@@ -541,22 +531,6 @@ theorem TEvaluates.label {Δ : List Term} {n} {f : ShapeFun n} {A a A' a' : Term
   | entry e he hl hin => exact .entry e he (hl.trans hlab).right hin
   | lower hle _ ih => exact .lower hle ih
   | join hc _ _ ih₁ ih₂ => exact .join hc ih₁ ih₂
-
-/-- The lookup transports along a typed substitution, rule by rule.  The
-`join` case is the only one with content, and it is `TShape.join_subst`. -/
-theorem TEvaluates.subst {Δ Θ : List Term} {τ : Subst} (hΘ : ⊢ Θ)
-    (W : Ctx.SubstEq Θ τ τ Δ) {n} {f : ShapeFun n} {A a : Term} {x : TShape} :
-    ∀ {c : TShape}, TEvaluates Δ f A a x c →
-      TEvaluates Θ (f.subst (Shape.subst · τ) τ) (A.subst τ) (a.subst τ)
-        (x.subst τ) (c.subst τ) := by
-  intro c h
-  induction h with
-  | bot => exact .bot
-  | entry e he hl hin =>
-    exact .entry _ (ShapeFun.mem_subst.2 ⟨e, he, rfl⟩) (hl.subst hΘ W) (hin.subst hΘ W)
-  | lower hle _ ih => exact .lower (hle.subst hΘ W) ih
-  | join hc _ _ ih₁ ih₂ =>
-    exact TShape.join_subst ▸ .join (hc.subst hΘ W) ih₁ ih₂
 
 /-- Pair-decomposition: both components back at their own canonical
 level, with the label equalities. -/
@@ -909,67 +883,6 @@ theorem TShape.HasType.cumul {Δ : List Term} {m a : TShape}
   obtain ⟨M, _, _, h2⟩ := hc.src_succ
   rw [ha, Shape.lift_sort] at h2
   cases h2
-
-/-- **Typed substitution.**  Every clause transports componentwise: the
-labels by the term lemmas, the shapes by `Shape.WF.subst` and
-`Shape.LE.subst`, and the lookups by `TEvaluates.subst`.
-
-This is what the list-of-pairs generator buys.  With a *function*
-`cs : Entry (Shape n₀) → TShape` (which is what strict positivity forces if
-the witness is not to be quantified existentially inside the premise),
-`fun e' => (cs e').subst τ` is the wrong reindexing — it gives
-`cs (e.subst τ) |>.subst τ` where `(cs e).subst τ` is wanted.  A list is
-reindexed by `List.map`, which has no such mismatch. -/
-theorem TShape.HasType.subst {Δ Θ : List Term} {τ : Subst} (hΘ : ⊢ Θ)
-    (W : Ctx.SubstEq Θ τ τ Δ) {m a : TShape} (H : m.HasType Δ a) :
-    (m.subst τ).HasType Θ (a.subst τ) := by
-  induction H with
-  | bot _ ih => simp only [subst_T, Shape.subst_bot]; exact .bot ih
-  | sort => simp only [subst_T, Shape.subst_sort]; exact .sort
-  | unit hj => simp only [subst_T, Shape.subst_sort]; exact .unit hj
-  | nat => simp only [subst_T, Shape.subst_sort]; exact .nat
-  | zero => simp only [subst_T]; exact .zero
-  | succ hN => simp only [subst_T]; exact .succ hN.subst
-  | id hj hw =>
-    simp only [subst_T, Shape.subst_sort]
-    exact .id hj (hw.subst hΘ W)
-  | forallE hd _ hw ihd ihf =>
-    simp only [subst_T, Shape.subst_sort] at *
-    refine .forallE ihd (fun e he => ?_) (hw.subst hΘ W)
-    obtain ⟨e₀, he₀, rfl⟩ := ShapeFun.mem_subst.1 he
-    exact ihf e₀ he₀
-  | sigma hd _ hw ihd ihf =>
-    simp only [subst_T, Shape.subst_sort] at *
-    refine .sigma ihd (fun e he => ?_) (hw.subst hΘ W)
-    obtain ⟨e₀, he₀, rfl⟩ := ShapeFun.mem_subst.1 he
-    exact ihf e₀ he₀
-  | @lam _ _ _ _ _ _ _ _ _ g₀ _ _ hwg hwPi hwg₀ hg hg₀ev _ hdom ihd ihf ihg₀ty =>
-    simp only [subst_T] at *
-    refine .lam (g₀ := g₀.map fun p =>
-        (⟨p.1.tm.subst τ, p.1.inp.subst τ, p.1.out.subst τ⟩, p.2.subst τ))
-      ihd (fun e he => ?_) (hwg.subst hΘ W) (hwPi.subst hΘ W) ?_
-      (fun e he => ?_) (fun e he => ?_) (fun e he => ?_) (hdom.subst hΘ W)
-    · obtain ⟨e₀, he₀, rfl⟩ := ShapeFun.mem_subst.1 he
-      exact ihf e₀ he₀
-    · have := ShapeFun.WFE.subst_of (Δ := Δ) (Shape.WF.subst hΘ W) hwg₀
-      simpa [ShapeFun.subst, List.map_map, Function.comp_def] using this
-    · obtain ⟨e₀, he₀, rfl⟩ := ShapeFun.mem_subst.1 he
-      have := (hg e₀ he₀).subst hΘ W
-      simpa [ShapeFun.subst, List.map_map, Function.comp_def] using this
-    · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 he
-      exact (hg₀ev p hp).subst hΘ W
-    · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 he
-      exact ihg₀ty p hp
-  | pair _ _ hwp hwSg _ hxle hev _ hdom ihd ihf ihxd ihy =>
-    simp only [subst_T] at *
-    exact .pair ihd (fun e he => by
-        obtain ⟨e₀, he₀, rfl⟩ := ShapeFun.mem_subst.1 he
-        exact ihf e₀ he₀)
-      (hwp.subst hΘ W) (hwSg.subst hΘ W) ihxd
-      (hxle.subst hΘ W) (hev.subst hΘ W) ihy (hdom.subst hΘ W)
-  | refl hc _ ih =>
-    simp only [subst_T] at *
-    exact .refl (hc.subst hΘ W) ih
 
 /-- **The join of two types is a type.**  Only `forallE` and `sigma` have
 content: the join is componentwise, the domains join by the induction
@@ -1582,64 +1495,6 @@ theorem TShape.Named.bot_subject {Δ : List Term} {o} {d x : TShape} (hx : x.2 =
   | zero => cases s with | bot => exact .bot h | sort r => cases hx
   | succ n
   cases s <;> first | exact bot (n := n+1) h | exact absurd hx (by simp [Shape.bot])
-
-@[simp] theorem TShape.entries_subst {x : TShape} {τ : Subst} :
-    (x.subst τ).entries = x.entries.map
-      (fun e => ⟨e.tm.subst τ, e.inp.subst τ, e.out.subst τ⟩) := by
-  obtain ⟨n, s⟩ := x
-  cases n with | zero => cases s <;> rfl | succ n
-  cases s <;> simp [entries, subst, Shape.graph, Shape.subst, ShapeFun.subst,
-    List.map_map, Function.comp_def, Shape.T]
-
-theorem TShape.IsBinder.subst {d : TShape} {τ : Subst} (h : ¬ d.IsBinder) :
-    ¬ (d.subst τ).IsBinder := by
-  obtain ⟨n, c⟩ := d
-  cases n <;> cases c <;> first | exact h | exact fun x => x
-
-/-- It transports along a typed substitution, like `HasType`, carrying
-the index along with it. -/
-theorem TShape.Named.subst {Δ Θ : List Term} {τ : Subst} (hΘ : ⊢ Θ)
-    (W : Ctx.SubstEq Θ τ τ Δ) {o} {d x : TShape} (h : d.Named Δ x o) :
-    (d.subst τ).Named Θ (x.subst τ) (o.map (·.subst τ)) := by
-  induction h with
-  | @base o d' x' hnb hty hc =>
-    exact .base (IsBinder.subst hnb) (hty.subst hΘ W) (hc.subst hΘ W)
-  | @pi o n A B d f x cs hty hent _ hev _ ihin ihout =>
-    refine .pi (cs := cs.map fun p =>
-        (⟨p.1.tm.subst τ, p.1.inp.subst τ, p.1.out.subst τ⟩, p.2.subst τ)) ?_ ?_ ?_ ?_ ?_
-    · simpa [Shape.subst] using hty.subst hΘ W
-    · simp [entries_subst, hent, List.map_map, Function.comp_def]
-    · intro p hp
-      obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hp
-      cases o <;> simpa using ihin q hq
-    · intro p hp
-      obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hp
-      exact (hev q hq).subst hΘ W
-    · intro p hp
-      obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hp
-      cases o <;> simpa [Term.subst] using ihout q hq
-  | @sg o n A B d f x ps c hty hps hname _ hev _ ihx ihy =>
-    refine .sg (ps := ps.map fun p => (p.1.subst τ, p.2.1.subst τ, p.2.2.subst τ))
-      (c := c.subst τ) ?_ ?_ ?_ ?_ ?_ ?_
-    · simpa [Shape.subst] using hty.subst hΘ W
-    · rw [← hps]; cases x with | mk k s => cases k <;> [skip; cases s] <;>
-        simp [pairParts, TShape.subst, Shape.subst]
-    · intro p hp
-      obtain ⟨q, hq, rfl⟩ := Option.exists_of_mem_map hp
-      intro t ht
-      cases o with | none => cases ht | some u
-      simp only [Option.map_some, Option.mem_def, Option.some.injEq] at ht
-      subst ht
-      simpa [Term.subst] using (hname q hq u rfl).subst hΘ W
-    · intro p hp
-      obtain ⟨q, hq, rfl⟩ := Option.exists_of_mem_map hp
-      cases o <;> simpa [Term.subst] using ihx q hq
-    · intro p hp
-      obtain ⟨q, hq, rfl⟩ := Option.exists_of_mem_map hp
-      exact (hev q hq).subst hΘ W
-    · intro p hp
-      obtain ⟨q, hq, rfl⟩ := Option.exists_of_mem_map hp
-      cases o <;> simpa [Term.subst] using ihy q hq
 
 theorem TShape.entries_lift {x : TShape} {k} (hk : x.1 ≤ k + 1) :
     (x.lift (k+1)).entries = x.entries.map
@@ -2262,15 +2117,6 @@ def TShape.Slot (Δ : List Term) (T : Term) (d : TShape) (t : Term) (x : TShape)
 theorem TShape.Slot.defeq {Δ : List Term} (hΔ : ⊢ Δ) {T t t' : Term} {d x : TShape}
     (h : d.Slot Δ T t x) (ht : Δ ⊢ t ≡ t' : T) : d.Slot Δ T t' x :=
   ⟨h.1.defeq hΔ h.2 ht, h.2⟩
-
-/-- **The stage moves both halves at once**, which is the point of
-bundling them: `Interp`'s `pair`, `Y` and `tr` clauses each hold a slot,
-and the substitution lemma moves it without naming its parts. -/
-theorem TShape.Slot.subst {Δ Θ : List Term} {τ : Subst} (hΘ : ⊢ Θ)
-    (W : Ctx.SubstEq Θ τ τ Δ) {T t : Term} {d x : TShape}
-    (h : d.Slot Δ T t x) :
-    (d.subst τ).Slot Θ (T.subst τ) (t.subst τ) (x.subst τ) :=
-  ⟨h.1.subst hΘ W, h.2.subst hΘ W⟩
 
 /-- Conversion in the type: the code's naming is the only field that sees it. -/
 theorem TShape.Slot.conv {Δ : List Term} {T T' t : Term} {d x : TShape}

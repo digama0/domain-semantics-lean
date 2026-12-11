@@ -67,17 +67,16 @@ entry's sort proof in the source and its head's equality in the target. `.nil`
 admits any `σ`, `σ'`, which is what leaves a substitution's junk slots past the
 end of `Γ` unconstrained (§3).
 
-**`Stable Δ Γ σ a A`** (`Label.lean`): reading `a` at the stage and at any
-later stage out of `Γ` gives two terms equal *at the label* `A`, and this
-survives any substitution of the ambient context — the same device
-`Shape.Compat` uses, for the same reason. This is what an `app` or `snd` clause
+**`Stable Δ Γ σ a A`** (`Label.lean`): reading `a` along `σ` and along any
+substitution equal to it gives two terms equal *at the label* `A`. The
+context `Δ` never moves. This is what an `app` or `snd` clause
 carries in place of "`a` has type `A₀` in `Γ`, and the label is `A₀` here". The
 two are interderivable where the argument's typing is at hand
 (`Stable.of_typed`, its only producer), but only this form survives
 `Stable.unweak`, the move to a *smaller* context: the existential "there is a
 type the term has, and the label is it" would have to re-match the clause's
 label against a strengthened typing, which is type uniqueness and so circular
-here. It carries one transport per `Interp` transport — nine in all.
+here. It carries one transport per `Interp` transport — eight in all.
 
 **`WHRed`** (`⤳`), weak-head reduction: β, the two projections, `natCase`,
 `Y`, and recursion on the head. It appears only above soundness, in subject
@@ -127,8 +126,9 @@ collapse clauses the order would otherwise need disappear.
 
 **`ShapeFun.Compat`** is the graph-level compatibility that `Shape.Compat` is
 defined against: two graphs are compatible when any two of their entries whose
-labels become definitionally equal at some later stage, with compatible inputs
-there, have compatible outputs there. **`TShape.Compat`** lifts both shapes to
+labels are definitionally equal at the stage, with compatible inputs, have
+compatible outputs. The condition is local because a shape is never moved
+to another context. **`TShape.Compat`** lifts both shapes to
 their common level and compares there, which is how every total-level order
 fact is stated.
 
@@ -154,8 +154,8 @@ separate canonicity predicate; hereditary naming *is* `WF` at an index.
 `WF` also carries the two conditions that are not about labels:
 non-degeneracy (a λ-shape has an entry with a non-`⊥` output, a pair has
 an informative component), and **internal coherence** — entries whose
-labels become definitionally equal at some later stage, with compatible
-inputs there, have compatible outputs there. Coherence is what makes the
+labels are definitionally equal, with compatible inputs, have compatible
+outputs. Coherence is what makes the
 graph lookup's joins exist, and it belongs here because `WF` is the
 single "good shape" predicate the interpretation carries anyway.
 
@@ -507,7 +507,7 @@ would:
   `PinApp`, `PinSnd`: the *semantic* counterpart of those,
   being the clause conditions that `Interp.to_substTerm` consumes. It is
   a conclusion of soundness, not a hypothesis, and is quantified over
-  later stages *and* over ambient substitutions. It mentions a subterm
+  stages and over substitutions equal to the stage's. It mentions a subterm
   only where a clause interprets one, that consumer recursing exactly
   where the clauses do: `id` and `refl` are `True`, a `natCase`'s motive
   and a `tr`'s proof do not appear, and `Y` asks only that its annotation
@@ -731,7 +731,7 @@ A dash means the notion has no counterpart on that side.
 | intgrah | here |
 |---|---|
 | `Ctx := Quotient RawCtx.homRel`; a stage is a morphism, a typed substitution modulo defeq | a stage is a raw `Subst`; invariance under `Ctx.SubstEq` is the theorem `Interp.stage` |
-| equality of morphisms mod defeq, and functoriality in the stage, both free | `Interp.stage` and `Interp.subst`, structural in the term, each clause carrying what moves its own label |
+| equality of morphisms mod defeq free; functoriality in the stage, free | `Interp.stage`, structural in the term, each clause carrying what moves its own label; no functoriality, since the stage's context never moves |
 | `rawInterpret`, a *function* on raw terms, each clause supping over the typings it needs | `Interp`, a relation, those typings being clause premises |
 | `RawValue = ΩLower`, a Kripke lower set; `ΩIdeal` adds directedness | one shape; directedness is `SoundDir`, an induction of its own (§3) |
 | `IsDirected`, a field of the ideal | `SoundDir Γ t`, with `sound_dir_of_ub` as his form of the conclusion |

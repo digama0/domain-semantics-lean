@@ -8,9 +8,10 @@ valuation `ρ`.  It is `popl27`'s `LE_Interp`, with two changes.
 
 * It carries a stage.  `Γ` is the context the term lives in, `Δ` the
   context the shape's labels live in, and `σ` a substitution from `Γ` to
-  `Δ`.  This is intgrah's presheaf structure, spelled out
-  syntactically: the "presheaf over contexts" is the family of relations
-  indexed by `(Δ, σ)`, and naturality is the substitution lemma.
+  `Δ`.  The context `Δ` never moves: shapes at different contexts are
+  unrelated, one glued model per context, so there is no reindexing of
+  shapes and no naturality to prove.  Substitution acts on the term only
+  (`Interp.of_substTerm`).
 * Every binder rule extends the stage with a **label term** as well as the
   valuation with a shape.  For `lam` and `forallE` the label comes from the
   graph entry, which is exactly what the gluing gives us; for `natCase` and
@@ -52,14 +53,6 @@ def Valuation.push (ρ : Valuation) (u : TShape) : Valuation
 /-- Drop the head, for going under a binder in the context. -/
 def Valuation.tail (ro : Valuation) : Valuation := fun i => ro (i+1)
 
-/-- Reindex a valuation along a substitution of the stage: the action of
-the presheaf on morphisms, which for us is `Shape.subst` slotwise. -/
-def Valuation.subst (ro : Valuation) (tau : Subst) : Valuation := fun i => (ro i).subst tau
-
-@[simp] theorem Valuation.subst_push {ro : Valuation} {tau u} :
-    (ro.push u).subst tau = (ro.subst tau).push (u.subst tau) := by
-  funext i; cases i <;> rfl
-
 /-- Pointwise order on valuations, at a stage, **over `Γ`'s variables
 only**.  A `Valuation` is a total function, so it has slots past the end
 of the context it interprets, and those are junk: a substitution into `Γ`
@@ -90,10 +83,6 @@ theorem Valuation.WF.push {Δ Γ : List Term} {A : Term} {ρ : Valuation} {u : T
     (h : ρ.WF Δ Γ) (hu : u.WF Δ) : (ρ.push u).WF Δ (A :: Γ)
   | _, _, .zero => hu
   | _, _, .succ hlk => h hlk
-
-theorem Valuation.WF.subst {Δ Θ Γ : List Term} {τ : Subst} (hΘ : ⊢ Θ)
-    (W : Ctx.SubstEq Θ τ τ Δ) {ρ : Valuation} (h : ρ.WF Δ Γ) :
-    (ρ.subst τ).WF Θ Γ := fun {_ _} hlk => (h hlk).subst hΘ W
 
 /-! ## Total-level shapes for the atoms -/
 
@@ -128,8 +117,9 @@ inductive Interp (Δ : List Term) : List Term → Term → Subst → Valuation �
 
   Taking the type from the shape rather than as a free parameter is what
   pins the lookup at every well-formed valuation, admissible or not.
-  Naming it in `Δ` rather than in `Γ` is also what makes `Interp.subst` an
-  equivalence: a substitution in the term leaves the label's type alone.
+  Naming it in `Δ` rather than in `Γ` is also what lets the substitution
+  lemma for terms go through: a substitution in the term leaves the label's
+  type alone.
 
   The lookup is `TEvaluates`, over `TShape`s, not the level-indexed
   `ShapeFun.Eval`: the input and output of a lookup in a *bigger* graph
@@ -634,110 +624,6 @@ theorem Interp.le_sigmaAtom
   have h' := (TShape.LE.def_mp (Nat.succ_le_succ (Nat.zero_le _)) (Nat.le_refl _)) h
   rw [Shape.lift_sigmaAtom, Shape.lift_self] at h'
   exact Shape.sigmaAtom_le_sigma h'
-
-/-! ## Naturality in the stage
-
-The presheaf property, and the reason every shape-level notion had to be
-shown stable under `Shape.subst` first.  For intgrah this is
-functoriality of `ΩLower` and costs nothing; here the stage is raw syntax,
-so it is an induction, and each case is the corresponding `subst` lemma
-one level down.
-
-Note the term's own context `Γ` does not move: only the stage does.  That
-is what makes this independent of the substitution lemma for terms, which
-moves `Γ` and leaves the stage's shape alone. -/
-
-theorem Interp.subst (H : Interp Δ Γ t σ ρ m) (hΘ : ⊢ Θ) (W : Ctx.SubstEq Θ τ τ Δ) :
-    Interp Θ Γ t (σ.comp τ) (ρ.subst τ) (m.subst τ) := by
-  induction H generalizing Θ τ with
-  | bot => simp only [TShape.subst_T, Shape.subst_bot]; exact .bot
-  | bvar hlk h1 => exact .bvar hlk (h1.subst hΘ W)
-  | sort h1 => exact .sort (by simpa using .subst hΘ W h1)
-  | unit h1 => exact .unit (h1.subst hΘ W)
-  | nat h1 => exact .nat (h1.subst hΘ W)
-  | zero h1 => exact .zero (h1.subst hΘ W)
-  | succ _ h1 ihv => exact .succ (ihv hΘ W) (h1.subst hΘ W)
-  | app _ _ hev h1 hty ihF iha =>
-    have hev' := hev.subst hΘ W
-    rw [subst_subst] at hev'
-    exact .app (ihF hΘ W) (iha hΘ W) hev' (h1.subst hΘ W) (hty.subst W)
-  | lam _ hd hwf hNV _ h1 hAt ihA ihbody =>
-    have hwf' := hwf.subst hΘ W; have h1' := h1.subst hΘ W
-    rw [Shape.subst, subst_subst] at hwf'
-    simp only [TShape.subst_T, Shape.subst, subst_subst] at h1'
-    refine .lam (ihA hΘ W) (hd.subst hΘ W) hwf' (fun e' he' => ?_) (fun e' he' => ?_) h1' hAt
-    · obtain ⟨e, he, rfl⟩ := ShapeFun.mem_subst.1 he'
-      exact (hNV e he).subst hΘ W
-    · obtain ⟨e, he, rfl⟩ := ShapeFun.mem_subst.1 he'
-      have := ihbody e he hΘ W
-      rwa [Subst.cons_comp, Valuation.subst_push, TShape.subst_T] at this
-  | forallE _ hd hwf hNV _ h1 hAt hBt ihA ihbody =>
-    have hwf' := hwf.subst hΘ W
-    have h1' := h1.subst hΘ W
-    simp only [TShape.subst_T, Shape.subst, subst_subst, ← Subst.comp_lift] at hwf' h1'
-    refine .forallE (ihA hΘ W) (hd.subst hΘ W) hwf'
-      (fun e' he' => ?_) (fun e' he' => ?_) h1' hAt hBt
-    · obtain ⟨e, he, rfl⟩ := ShapeFun.mem_subst.1 he'
-      exact (hNV e he).subst hΘ W
-    · obtain ⟨e, he, rfl⟩ := ShapeFun.mem_subst.1 he'
-      have := ihbody e he hΘ W
-      rwa [Subst.cons_comp, Valuation.subst_push, TShape.subst_T] at this
-  | sigma _ hd hwf hNV _ h1 hAt hBt ihA ihbody =>
-    have hwf' := hwf.subst hΘ W
-    have h1' := h1.subst hΘ W
-    simp only [TShape.subst_T, Shape.subst, subst_subst, ← Subst.comp_lift] at hwf' h1'
-    refine .sigma (ihA hΘ W) (hd.subst hΘ W) hwf'
-      (fun e' he' => ?_) (fun e' he' => ?_) h1' hAt hBt
-    · obtain ⟨e, he, rfl⟩ := ShapeFun.mem_subst.1 he'
-      exact (hNV e he).subst hΘ W
-    · obtain ⟨e, he, rfl⟩ := ShapeFun.mem_subst.1 he'
-      have := ihbody e he hΘ W
-      rwa [Subst.cons_comp, Valuation.subst_push, TShape.subst_T] at this
-  | @pair _ _ _ _ _ _ _ _ _ _ _ _ _ ha hb hA hd hslot hwf hcode hcty h1
-      hAt hat iha ihb ihA ihcode =>
-    have hwf' := hwf.subst hΘ W
-    have h1' := h1.subst hΘ W
-    simp only [TShape.subst_T, Shape.subst, subst_subst] at hwf' h1'
-    have hcode' := ihcode hΘ W
-    rw [Subst.cons_comp, Valuation.subst_push, TShape.subst_T, subst_subst] at hcode'
-    refine .pair (iha hΘ W) (ihb hΘ W) (ihA hΘ W) (hd.subst hΘ W) ?_ hwf' hcode' ?_ h1' hAt hat
-    · simpa [subst_subst] using hslot.subst hΘ W
-    · simpa using hcty.subst hΘ W
-  | fst _ h1 ihp => exact .fst (ihp hΘ W) (h1.subst hΘ W)
-  | snd _ hlab h1 hty ihp =>
-    have hlab' := hlab.subst hΘ W
-    rw [subst_subst] at hlab'
-    exact .snd (ihp hΘ W) hlab' (h1.subst hΘ W) (hty.subst W)
-  | natCase_zero _ hz _ hMt ihM iha =>
-    have hz' := hz.subst hΘ W
-    rw [subst_subst] at hz'
-    exact .natCase_zero (ihM hΘ W) hz' (iha hΘ W) hMt
-  | natCase_succ hM heq _ hMt ihM ihb =>
-    have heq' := heq.subst hΘ W
-    rw [subst_subst] at heq'
-    refine .natCase_succ (ihM hΘ W) heq' ?_ hMt
-    have := ihb hΘ W
-    rwa [Subst.cons_comp, Valuation.subst_push, TShape.subst_T] at this
-  | Y hself _ hdty hslot _ hAt hYt ihself ihA ihb =>
-    refine .Y (ihself hΘ W) (ihA hΘ W) (hdty.subst hΘ W) ?_ ?_ hAt hYt
-    · simpa [subst_subst] using hslot.subst hΘ W
-    have := ihb hΘ W
-    rwa [Subst.cons_comp, subst_subst, Valuation.subst_push] at this
-  | id h1 hAt hat hbt =>
-    have := h1.subst hΘ W
-    simp only [TShape.subst_T, Shape.subst, subst_subst] at this
-    exact .id this hAt hat hbt
-  | refl h1 => exact .refl (h1.subst hΘ W)
-  | tr hle _ ha _ _ hslotv _ hcb hslotc hH heq hAt hat hbt ihX iha ihb ihA ihC =>
-    have heq' := heq.subst hΘ W
-    rw [subst_subst, subst_subst, subst_subst] at heq'
-    refine .tr (hle.subst hΘ W) (ihX hΘ W) (iha hΘ W) (ihb hΘ W) (ihA hΘ W) ?_ ?_ (hcb.subst hΘ W)
-      ?_ (fun hr => ?_) heq' hAt hat hbt
-    · simpa [subst_subst] using hslotv.subst hΘ W
-    · have := ihC hΘ W
-      rwa [Subst.cons_comp, subst_subst, Valuation.subst_push] at this
-    · simpa [subst_subst, Subst.cons_comp] using hslotc.subst hΘ W
-    · simpa [subst_subst, Term.subst] using (hH hr).subst hΘ W
 
 /-! ## Weakening
 

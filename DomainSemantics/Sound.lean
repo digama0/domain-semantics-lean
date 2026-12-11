@@ -10,8 +10,9 @@ what soundness says, and proves it rule by rule.
 intgrah bundles its properties into `RawTermProperties` and
 `RawJudgment`, because they are established simultaneously by one
 induction over a structure that also carries category-theoretic data.  We
-do not need the bundle: naturality and the substitution lemma are
-unconditional facts about `Interp`, so they are lemmas in `Interp.lean`,
+do not need the bundle: the substitution lemma is an unconditional fact
+about `Interp`, so it is a lemma in `Interp.lean`, there is no naturality
+because the stage's context never moves,
 directedness is an induction of its own in `Directed.lean`, and only the
 two judgment-indexed properties — `SoundEq` and `SoundTy` — are stated
 here.
@@ -20,8 +21,8 @@ here.
 |---|---|
 | `SourceAdmissible σ ρ` | `Adm` |
 | `HasIdeality Γ t` | `SoundDir`, an induction of its own first |
-| `HasRenaming` + `HasSubstitution` | a lemma: `Interp.subst` |
-| reindexing along `σ` (functoriality, free) | a lemma: `Interp.subst` |
+| `HasRenaming` + `HasSubstitution` | lemmas: `Interp.weak'`, `Interp.of_substTerm` |
+| reindexing along `σ` (functoriality, free) | absent: the stage's context never moves |
 | `HasEquality Γ t t'` | `SoundEq` |
 | `HasFixedness Γ t A` | `SoundTy` |
 | `PiReady Γ A B` | absent; it collapses into directedness |
@@ -624,7 +625,7 @@ substitution into it, and an admissible valuation.  His stage is only the
 substitution, because his contexts are well formed by construction and his
 substitutions are morphisms; ours has to carry both facts explicitly,
 which is the "no quotient, preservation lemmas instead" policy applied to
-the presheaf structure. -/
+the stage. -/
 
 /-- The two terms have the same approximants at every stage: `popl27`'s
 `SoundEq`, his `HasEquality`, and the semantic content of a definitional
@@ -743,11 +744,10 @@ theorem SoundEq.trans {Γ : List Term} {t t' t'' : Term}
     (h : SoundEq Γ t t') (h' : SoundEq Γ t' t'') : SoundEq Γ t t'' :=
   fun _ _ _ hA => (h hA).trans (h' hA)
 
--- There is no `Adm.subst`.  Moving a judgment to a later stage is only
--- ever needed inside directedness, whose hypothesis is `Valuation.WF`, and
--- that moves by `TShape.WF.subst` slotwise (`Valuation.WF.subst`).
--- intgrah needs `SourceAdmissible.pullback` because its admissibility
--- carries the decoder fixed-point condition on every slot.
+-- There is no `Adm.subst`: a judgment is never moved to another context.
+-- intgrah needs `SourceAdmissible.pullback` because his model is a
+-- presheaf and its admissibility carries the decoder fixed-point condition
+-- on every slot.
 
 /-! ## Terms with no rule but `bot`
 
@@ -1178,13 +1178,12 @@ theorem mem_le_levelMax {α : Type _} {f : α → Nat} {k : Nat} {g : List α} {
   · exact h ▸ Nat.le_max_left ..
   · exact Nat.le_trans (ih h) (Nat.le_max_right ..)
 
-/-- **A graph of a family's values is coherent.**  Two entries whose
-labels become definitionally equal at a later stage name one slot of the
-family, their inputs join there, and the family's directedness puts both
-values under one shape — the λ case's cross-pair argument, with the
-*codomain* in place of the body.  It is what makes the Π-shape
-built below well formed. -/
-theorem graph_coherent {Γ Δ : List Term} {A C t : Term} {σ ρ} {u : Bool}
+/-- **A graph of a family's values is coherent.**  Two entries with
+definitionally equal labels name one slot of the family, their inputs join
+there, and the family's directedness puts both values under one shape — the
+λ case's cross-pair argument, with the *codomain* in place of the body.  It
+is what makes the Π-shape built below well formed. -/
+theorem graph_coherent {Γ Δ : List Term} {A C t : Term} {σ ρ} {u : Bool} (hΔ : ⊢ Δ)
     (hΓ : ⊢ Γ) (hAty : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ t : C) (W : Ctx.SubstEq Δ σ σ Γ)
     (hwρ : Valuation.WF Δ Γ ρ) {k} {f : ShapeFun k}
     (hent : ∀ e ∈ f, Shape.WF Δ e.inp)
@@ -1192,30 +1191,21 @@ theorem graph_coherent {Γ Δ : List Term} {A C t : Term} {σ ρ} {u : Bool}
     f.Compat Shape.Compat Δ (A.subst σ) f := by
   have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hAty⟩
   have ihBdir := (hB.dir hΓA).1
-  intro e he e' he' Θ τ hΘ Wτ hlabq hin
-  have Wc : Ctx.SubstEq Θ (σ.comp τ) (σ.comp τ) Γ := Wτ.comp hΘ W
-  have hwρτ : Valuation.WF Θ Γ (ρ.subst τ) := Valuation.WF.subst hΘ Wτ hwρ
-  have hwx₁ : TShape.WF Θ (Shape.T (e.inp.subst τ)) := Shape.WF.subst hΘ Wτ (hent e he)
-  have hwx₂ : TShape.WF Θ (Shape.T (e'.inp.subst τ)) := Shape.WF.subst hΘ Wτ (hent e' he')
-  have hcx : TShape.Compat Θ (Shape.T (e.inp.subst τ)) (Shape.T (e'.inp.subst τ)) :=
-    TShape.Compat.T.2 hin
-  have hwxj := hwx₁.join hΘ hcx hwx₂
-  have ⟨hjx₁, hjx₂⟩ := TShape.le_join hΘ hwx₁ hwx₂ hcx
-  -- the label equation puts the two bodies at one stage
-  have heq : Θ ⊢ e'.tm.subst τ ≡ e.tm.subst τ : (A.subst σ).subst τ := hlabq.2.symm
-  rw [subst_subst] at heq
-  have Wcons : Ctx.SubstEq Θ ((σ.comp τ).cons (e'.tm.subst τ))
-      ((σ.comp τ).cons (e.tm.subst τ)) (A :: Γ) := .cons Wc hAty heq
-  have Wdiag : Ctx.SubstEq Θ ((σ.comp τ).cons (e.tm.subst τ))
-      ((σ.comp τ).cons (e.tm.subst τ)) (A :: Γ) := .cons Wc hAty heq.hasType.2
-  have hb₁ := (hbody e he).subst hΘ Wτ
-  have hb₂0 := (hbody e' he').subst hΘ Wτ
-  rw [Subst.cons_comp, Valuation.subst_push] at hb₁ hb₂0
-  have hb₂ := IsDefEq.stage hΓA hB hΘ Wcons hb₂0
-  have hb₁' := hb₁.mono_val hΘ (Valuation.LE.push.2 ⟨Valuation.LE.refl hwρτ, hjx₁⟩)
-  have hb₂' := hb₂.mono_val hΘ (Valuation.LE.push.2 ⟨Valuation.LE.refl hwρτ, hjx₂⟩)
-  obtain ⟨_, _, _, hs₁, hs₂⟩ := ihBdir hΘ Wdiag (hwρτ.push hwxj) hb₁' hb₂'
-  exact TShape.Compat.T.1 (TShape.Compat.of_common_upper hΘ (by assumption) hs₁ hs₂)
+  intro e he e' he' hlabq hin
+  have hwx₁ : TShape.WF Δ (Shape.T e.inp) := hent e he
+  have hwx₂ : TShape.WF Δ (Shape.T e'.inp) := hent e' he'
+  have hcx : TShape.Compat Δ (Shape.T e.inp) (Shape.T e'.inp) := TShape.Compat.T.2 hin
+  have hwxj := hwx₁.join hΔ hcx hwx₂
+  have ⟨hjx₁, hjx₂⟩ := TShape.le_join hΔ hwx₁ hwx₂ hcx
+  -- the label equation puts the two bodies at one substitution
+  have heq : Δ ⊢ e'.tm ≡ e.tm : A.subst σ := hlabq.2.symm
+  have Wcons : Ctx.SubstEq Δ (σ.cons e'.tm) (σ.cons e.tm) (A :: Γ) := .cons W hAty heq
+  have Wdiag : Ctx.SubstEq Δ (σ.cons e.tm) (σ.cons e.tm) (A :: Γ) := .cons W hAty heq.hasType.2
+  have hb₂ := IsDefEq.stage hΓA hB hΔ Wcons (hbody e' he')
+  have hb₁' := (hbody e he).mono_val hΔ (Valuation.LE.push.2 ⟨Valuation.LE.refl hwρ, hjx₁⟩)
+  have hb₂' := hb₂.mono_val hΔ (Valuation.LE.push.2 ⟨Valuation.LE.refl hwρ, hjx₂⟩)
+  obtain ⟨_, _, _, hs₁, hs₂⟩ := ihBdir hΔ Wdiag (hwρ.push hwxj) hb₁' hb₂'
+  exact TShape.Compat.T.1 (TShape.Compat.of_common_upper hΔ (by assumption) hs₁ hs₂)
 
 /-- Each entry of a λ-approximant is an admissible stage: its label is
 typed at the domain, and the slot it opens is hereditarily typed there
@@ -1319,7 +1309,7 @@ theorem lam_pi_code {Γ Δ : List Term} {A B : Term} {u v : Bool} {σ ρ}
       (.forallE (A.subst σ) (B.subst σ.lift) (d.2.lift k) f) := by
     refine ⟨⟨u, hAσ⟩, ⟨v, hB.subst hΔA (W.lift hAty hAσ)⟩, hcdPi, ?_, trivial⟩
     refine ShapeFun.WF.name ⟨fun e he => hfent e he, ?_⟩ hcfPi
-    exact graph_coherent hΓ hAty hB W hwρ (fun e he => (hfent e he).2.2.1) hfbody
+    exact graph_coherent hΔ hΓ hAty hB W hwρ (fun e he => (hfent e he).2.2.1) hfbody
   have hPi : Interp Δ Γ (.forallE A B) σ ρ
       (Shape.T (n := k+1) (.forallE (A.subst σ) (B.subst σ.lift) (d.2.lift k) f)) := by
     refine .forallE ?_ hdty hwfPi (fun e he => ?_) hfbody (.refl hwfPi) ⟨u, hAty⟩ ⟨v, hB⟩
@@ -1433,7 +1423,7 @@ theorem sound_lam_dom {Γ : List Term} {A B b : Term} {u v : Bool}
     have hbb : p.1.out = Shape.bot := TShape.le_bot hΔ this (hall p hp).2.1
     exact hbb ▸ Shape.isBot_bot
   have hwf' : Shape.WF (n := k+1) Δ (.lam (A.subst σ) g') := by
-    have hcoh := graph_coherent hΓ hAty hb W hwρ (fun e he => (hent' e he).2.2.1) hbody'
+    have hcoh := graph_coherent hΔ hΓ hAty hb W hwρ (fun e he => (hent' e he).2.2.1) hbody'
     refine ⟨?_, hnotbot, ⟨hent', hcoh⟩, hwf.2.2.2⟩
     intro hnil
     refine hwf.1 ?_
@@ -1849,7 +1839,7 @@ theorem pair_sigma_code {Γ Δ : List Term} {A B a : Term} {u v : Bool} {σ ρ}
       (.sigma (A.subst σ) (B.subst σ.lift) ((d.join c₀).2.lift k) f) := by
     refine ⟨⟨u, hAσ⟩, ⟨v, hB.subst hΔA (W.lift hAty hAσ)⟩, hcdSg, ?_, trivial⟩
     refine ShapeFun.WF.name ⟨fun e he => hfent e he, ?_⟩ hcfSg
-    exact graph_coherent hΓ hAty hB W hwρ (fun e he => (hfent e he).2.2.1) hfbody
+    exact graph_coherent hΔ hΓ hAty hB W hwρ (fun e he => (hfent e he).2.2.1) hfbody
   have hSg : Interp Δ Γ (.sigma A B) σ ρ
       (Shape.T (n := k+1) (.sigma (A.subst σ) (B.subst σ.lift) ((d.join c₀).2.lift k) f)) := by
     refine .sigma ?_ hdty hwfSg hfdom hfbody (.refl hwfSg) ⟨u, hAty⟩ ⟨v, hB⟩
@@ -2662,10 +2652,10 @@ theorem sound_beta {Γ : List Term} {A B e e' : Term} {u : Bool}
     · intro e₀ he₀; cases he₀ with | head => exact hnb | tail _ h => cases h
     · intro e₀ he₀
       cases he₀ with | head => exact ⟨⟨u, hAσ⟩, he'σ, hwx, hws⟩ | tail _ h => cases h
-    · intro e₀ he₀ e₁ he₁ Θ τ hΘ Wτ _ _
+    · intro e₀ he₀ e₁ he₁ _ _
       cases he₀ with | tail _ h => cases h | head
       cases he₁ with | tail _ h => cases h | head
-      exact (hws.subst hΘ Wτ).coherent
+      exact hws.coherent
   have hlam : Interp Δ Γ (.lam A e) σ ρ
       (Shape.T (n := k+1) (.lam (A.subst σ) [⟨e'.subst σ, x.2.lift k, s.lift k⟩])) := by
     refine .lam hd (ihA.isType hAdm hd) hwg ?_ ?_ (.refl hwg) ⟨u, hA⟩
@@ -2686,8 +2676,8 @@ theorem sound_beta {Γ : List Term} {A B e e' : Term} {u : Bool}
 with typings of both sides, so only `SoundEq` has content, and in each the
 two `Interp` rules line up on the nose: the mismatched pairs are ruled out
 because `zero` and a `succ`-shape have no order between them, and the
-matching pair is the rule's own premise, modulo the stage move that the
-label term forces. -/
+matching pair is the rule's own premise, modulo moving the substitution
+along the equation that the label term forces. -/
 
 /-- `natCase C zero a b` and `a`. -/
 theorem sound_natCase_zero {Γ : List Term} {C a b : Term} :
