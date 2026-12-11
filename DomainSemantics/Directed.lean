@@ -17,8 +17,8 @@ through `graph_cross`.
 
 The stages are admissible, so a recursive call under a binder is at a
 stage extended by a *slot*: a joined argument, named at a joined
-approximant of the annotation, whose code the annotation's `CodeAt`
-gives (`Adm.cons_slot`).  A lemma that joins approximants of a
+approximant of the annotation, whose code is the two clauses' domain
+codes joined (`TShape.WF.join`, `Adm.cons_slot`).  A lemma that joins approximants of a
 substituted term takes the substitution's directedness (`Subst.Dir`). -/
 
 namespace DomainSemantics
@@ -163,16 +163,22 @@ theorem Adm.cons_slot₂ {Δ Γ : List Term} {A tm tm₂ : Term} {u : Bool} {σ 
   exact hAdm₂.cons_slot hA (hAσ.defeqDF htm.hasType.2) (ihA hAdm hAdm₂ W hd)
     ((hslot.defeq hΔ htm).conv (.symm ⟨u, hAσ⟩))
 
-/-- A numeral's predecessor extends an admissible stage at `nat`. -/
-theorem Adm.cons_pred {Δ Γ : List Term} {M t : Term} {σ ρ} {n} {v : Shape n}
-    (hAdm : Adm Δ Γ σ ρ) (hMty : TypedAt Γ M .nat)
-    (hM : Interp Δ Γ M σ ρ (Shape.T (n := n+1) v.succ)) (ht : Δ ⊢ t : .nat) :
-    Adm Δ (.nat :: Γ) (σ.cons t) (ρ.push v.T) := by
+/-- A numeral's predecessor is a slot at `nat`, under any name: what a
+`natCase_succ` clause carries. -/
+theorem TypedAt.pred_slot {Δ Γ : List Term} {M t : Term} {σ ρ} {n} {v : Shape n}
+    (hMty : TypedAt Γ M .nat) (hAdm : Adm Δ Γ σ ρ)
+    (hM : Interp Δ Γ M σ ρ (Shape.T (n := n+1) v.succ)) : TShape.Slot Δ .nat .nat t v.T := by
   have hΔ := hAdm.ctx
   obtain ⟨cM, hcM, htyM⟩ := hMty hAdm hM
   have hvnat : v.T.HasType Δ .nat := (htyM.isNumeral hΔ hcM.le_nat).pred.hasType
-  refine .cons hAdm (.cons hAdm.stage .nat ht) hAdm.stage.wf .nat' ⟨.base id hvnat ?_, .refl .nat⟩
-  exact Shape.WF.numeral_mem (htyM.isNumeral hΔ hcM.le_nat).pred hvnat.wf.1
+  exact ⟨.base id hvnat (Shape.WF.numeral_mem (htyM.isNumeral hΔ hcM.le_nat).pred hvnat.wf.1),
+    .refl .nat⟩
+
+/-- A predecessor slot extends an admissible stage at `nat`. -/
+theorem Adm.cons_pred {Δ Γ : List Term} {t : Term} {σ ρ} {x : TShape}
+    (hAdm : Adm Δ Γ σ ρ) (ht : Δ ⊢ t : .nat) (hsl : TShape.Slot Δ .nat .nat t x) :
+    Adm Δ (.nat :: Γ) (σ.cons t) (ρ.push x) :=
+  .cons hAdm (.cons hAdm.stage .nat ht) hAdm.stage.wf .nat' hsl
 
 /-- So does any approximant of a term typed at `nat`. -/
 theorem Adm.cons_nat {Δ Γ : List Term} {M t : Term} {σ ρ} {x : TShape}
@@ -273,23 +279,23 @@ theorem stage_app {Γ : List Term} {F a A₀ : Term} (hpin : PinApp Γ F A₀) (
   exact hev.mono hΔ ⟨heq.hasType.1.isType hΔ, heq⟩ (.refl hx.wf)
 
 theorem stage_lam {Γ : List Term} {A b T : Term} (hAnn : Γ ⊢ .lam A b : T)
-    (hAc : CodeAt Γ A) (ihA : StageInv Γ A) (ihb : StageInv (A :: Γ) b) : StageInv Γ (.lam A b) := by
+    (ihA : StageInv Γ A) (ihb : StageInv (A :: Γ) b) : StageInv Γ (.lam A b) := by
   intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
   have hΔ := hAdm.ctx
   obtain ⟨⟨u, hA⟩, _⟩ := hAnn.lam_regular (.inl rfl)
   have hAσ : TyEq Δ (A.subst σ) (A.subst σ₂) := ⟨u, hA.subst' hΔ W⟩
-  cases H with | bot => exact .bot | @lam _ _ _ _ _ _ _ _ _ hAint hdty hwf hNV hbody hle _
-  refine .lam (ihA hAdm hAdm₂ W hAint) hdty ⟨hwf.1, hwf.2.1, hwf.2.2.1.retype hAσ, hAσ.refl_r⟩ hNV
+  cases H with | bot => exact .bot | @lam _ _ _ _ _ _ _ _ _ hAint hdty hc hwf hNV hbody hle _
+  refine .lam (ihA hAdm hAdm₂ W hAint) hdty (hc.conv hAσ.symm) ⟨hwf.1, hwf.2.1, hwf.2.2.1.retype hAσ, hAσ.refl_r⟩ hNV
     (fun e he => ?_) ?_ ⟨u, hA⟩
   · have hwe := hwf.2.2.1.1 e he
     have W' : Ctx.SubstEq Δ (σ.cons e.tm) (σ₂.cons e.tm) (A :: Γ) := .cons W hA hwe.2.1
-    have hsl := (⟨hNV e he, hAc hAdm hAint⟩ : TShape.Slot ..)
+    have hsl := (⟨hNV e he, hc⟩ : TShape.Slot ..)
     exact ihb (hAdm.cons_slot hA hwe.2.1 hAint hsl)
       (hAdm₂.cons_slot₂ hA W ihA hAdm hwe.2.1 hAint hsl) W' (hbody e he)
   exact hle.trans hΔ (TShape.LE.T.2 ⟨.refl hwf.2.2.1, hwf.1, hwf.2.1, hAσ, hwf.2.2.2⟩)
 
 theorem stage_forallE {Γ : List Term} {A B T : Term} (hAnn : Γ ⊢ .forallE A B : T)
-    (hAc : CodeAt Γ A) (ihA : StageInv Γ A) (ihB : StageInv (A :: Γ) B) : StageInv Γ (.forallE A B) := by
+    (ihA : StageInv Γ A) (ihB : StageInv (A :: Γ) B) : StageInv Γ (.forallE A B) := by
   intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
   have hΔ := hAdm.ctx
   obtain ⟨⟨u, hA⟩, v, hB⟩ := hAnn.forallE_regular (.inl rfl)
@@ -306,14 +312,14 @@ theorem stage_forallE {Γ : List Term} {A B T : Term} (hAnn : Γ ⊢ .forallE A 
       (hAσ.defeqDF (hwf.2.2.2.1.1 e he).2.1)
   · have hwe := hwf.2.2.2.1.1 e he
     have W' : Ctx.SubstEq Δ (σ.cons e.tm) (σ₂.cons e.tm) (A :: Γ) := .cons W hA hwe.2.1
-    have hsl := (⟨hNV e he, hAc hAdm hAint⟩ : TShape.Slot ..)
+    have hsl := (⟨hNV e he, hwf.2.2.1⟩ : TShape.Slot ..)
     exact ihB (hAdm.cons_slot hA hwe.2.1 hAint hsl)
       (hAdm₂.cons_slot₂ hA W ihA hAdm hwe.2.1 hAint hsl) W' (hbody e he)
   exact hle.trans hΔ (TShape.LE.T.2 ⟨⟨⟨u, hAσ⟩, v, hBσ⟩, .refl hwf.2.2.1.forget,
     .refl hwf.2.2.2.1.forget, hwf.2.2.1, hwf.2.2.2.1.canon⟩)
 
 theorem stage_sigma {Γ : List Term} {A B T : Term} (hAnn : Γ ⊢ .sigma A B : T)
-    (hAc : CodeAt Γ A) (ihA : StageInv Γ A) (ihB : StageInv (A :: Γ) B) : StageInv Γ (.sigma A B) := by
+    (ihA : StageInv Γ A) (ihB : StageInv (A :: Γ) B) : StageInv Γ (.sigma A B) := by
   intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
   have hΔ := hAdm.ctx
   obtain ⟨⟨u, hA⟩, v, hB⟩ := hAnn.sigma_regular (.inl rfl)
@@ -330,7 +336,7 @@ theorem stage_sigma {Γ : List Term} {A B T : Term} (hAnn : Γ ⊢ .sigma A B : 
       (hAσ.defeqDF (hwf.2.2.2.1.1 e he).2.1)
   · have hwe := hwf.2.2.2.1.1 e he
     have W' : Ctx.SubstEq Δ (σ.cons e.tm) (σ₂.cons e.tm) (A :: Γ) := .cons W hA hwe.2.1
-    have hsl := (⟨hNV e he, hAc hAdm hAint⟩ : TShape.Slot ..)
+    have hsl := (⟨hNV e he, hwf.2.2.1⟩ : TShape.Slot ..)
     exact ihB (hAdm.cons_slot hA hwe.2.1 hAint hsl)
       (hAdm₂.cons_slot₂ hA W ihA hAdm hwe.2.1 hAint hsl) W' (hbody e he)
   exact hle.trans hΔ (TShape.LE.T.2 ⟨⟨⟨u, hAσ⟩, v, hBσ⟩, .refl hwf.2.2.1.forget,
@@ -361,7 +367,7 @@ theorem stage_pair {Γ : List Term} {A B a b T : Term} (hAnn : Γ ⊢ .pair A B 
     (hle.trans hΔ (TShape.LE.T.2 hle'₀)) ⟨u, hA⟩ hat
 
 theorem stage_natCase {Γ : List Term} {C M a b T : Term} (hAnn : Γ ⊢ .natCase C M a b : T)
-    (hMty : TypedAt Γ M .nat) (ihM : StageInv Γ M) (iha : StageInv Γ a) (ihb : StageInv (.nat :: Γ) b) :
+    (ihM : StageInv Γ M) (iha : StageInv Γ a) (ihb : StageInv (.nat :: Γ) b) :
     StageInv Γ (.natCase C M a b) := by
   intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
   have hΔ := hAdm.ctx
@@ -371,12 +377,12 @@ theorem stage_natCase {Γ : List Term} {C M a b T : Term} (hAnn : Γ ⊢ .natCas
   | bot => exact .bot
   | natCase_zero hM hz ha =>
     exact .natCase_zero (ihM hAdm hAdm₂ W hM) (hMσ.symm.trans hz) (iha hAdm hAdm₂ W ha) hMt
-  | @natCase_succ _ _ _ _ _ _ _ _ _ v _ hM heq hbody
-  refine .natCase_succ (ihM hAdm hAdm₂ W hM) (hMσ.symm.trans heq) ?_ hMt
+  | @natCase_succ _ _ _ _ _ _ _ _ _ v _ hM heq hsl hbody
+  refine .natCase_succ (ihM hAdm hAdm₂ W hM) (hMσ.symm.trans heq) hsl ?_ hMt
   have W' : Ctx.SubstEq Δ (σ.cons _) (σ₂.cons _) (.nat :: Γ) :=
     .cons W .nat (heq.succ_regular (.inr rfl))
   have ht := heq.succ_regular (.inr rfl)
-  exact ihb (hAdm.cons_pred hMty hM ht) (hAdm₂.cons_pred hMty (ihM hAdm hAdm₂ W hM) ht) W' hbody
+  exact ihb (hAdm.cons_pred ht hsl) (hAdm₂.cons_pred ht hsl) W' hbody
 
 /-- The tower is not structural in the term, so this one runs on the
 derivation: each level's self-premise is the level below. -/
@@ -532,7 +538,7 @@ theorem graph_lookup {Γ Δ : List Term} {A t : Term} {σ ρ} {u : Bool}
 `Sound.dir`. -/
 theorem sound_forallE_dir {Γ : List Term} {A B : Term} {u v : Bool}
     (hΓ : ⊢ Γ) (hAty : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B ≡ B : .sort v)
-    (hAc : CodeAt Γ A) (ihAdir : DirAt Γ A) (ihBdir : SoundDir (A :: Γ) B) :
+    (ihAdir : DirAt Γ A) (ihBdir : SoundDir (A :: Γ) B) :
     DirAt Γ (.forallE A B) := by
   intro Δ σ ρ hAdm m₁ m₂ h₁ h₂
   have hΔ := hAdm.ctx
@@ -560,6 +566,8 @@ theorem sound_forallE_dir {Γ : List Term} {A B : Term} {u v : Bool}
   have hwdj : ((d₁.lift (max n₁ n₂)).join (d₂.lift (max n₁ n₂))).WF Δ := hwl₁.join hΔ hcd' hwl₂
   have hdj' : Interp Δ Γ A σ ρ
       ((d₁.lift (max n₁ n₂)).join (d₂.lift (max n₁ n₂))).T := hdj
+  have hdjc : Shape.WF Δ ((d₁.lift (max n₁ n₂)).join (d₂.lift (max n₁ n₂))) (A.subst σ) :=
+    ((Shape.lift_wf k₁).2 hwf₁.2.2.1).join_mem hΔ hcd' ((Shape.lift_wf k₂).2 hwf₂.2.2.1)
   -- and its typing, from the two domains' own, joined at a *sort*
   have hdjty : TShape.HasType Δ
       ((d₁.lift (max n₁ n₂)).join (d₂.lift (max n₁ n₂))).T .type :=
@@ -585,7 +593,7 @@ theorem sound_forallE_dir {Γ : List Term} {A B : Term} {u v : Bool}
   have hcross : ShapeFun.Compat Shape.Compat Δ (A.subst σ)
       (ShapeFun.lift (Shape.lift (max n₁ n₂)) g₁)
       (ShapeFun.lift (Shape.lift (max n₁ n₂)) g₂) :=
-    graph_cross hAdm hAty hdj' (hAc hAdm hdj') ihBdir
+    graph_cross hAdm hAty hdj' hdjc ihBdir
       k₁ k₂ (fun e he => (hwf₁.2.2.2.1.1 e he).2.2.1) (fun e he => (hwf₂.2.2.2.1.1 e he).2.2.1)
       hdomj₁ hdomj₂ hbody₁ hbody₂
   -- the two Π-shapes are compatible, so their join is well formed
@@ -648,7 +656,7 @@ domain of the joined shape is a type because each domain is — the
 *sort* is available. -/
 theorem sound_sigma_dir {Γ : List Term} {A B : Term} {u v : Bool}
     (hΓ : ⊢ Γ) (hAty : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B ≡ B : .sort v)
-    (hAc : CodeAt Γ A) (ihAdir : DirAt Γ A) (ihBdir : SoundDir (A :: Γ) B) :
+    (ihAdir : DirAt Γ A) (ihBdir : SoundDir (A :: Γ) B) :
     DirAt Γ (.sigma A B) := by
   intro Δ σ ρ hAdm m₁ m₂ h₁ h₂
   have hΔ := hAdm.ctx
@@ -676,6 +684,8 @@ theorem sound_sigma_dir {Γ : List Term} {A B : Term} {u v : Bool}
   have hwdj : ((d₁.lift (max n₁ n₂)).join (d₂.lift (max n₁ n₂))).WF Δ := hwl₁.join hΔ hcd' hwl₂
   have hdj' : Interp Δ Γ A σ ρ
       ((d₁.lift (max n₁ n₂)).join (d₂.lift (max n₁ n₂))).T := hdj
+  have hdjc : Shape.WF Δ ((d₁.lift (max n₁ n₂)).join (d₂.lift (max n₁ n₂))) (A.subst σ) :=
+    ((Shape.lift_wf k₁).2 hwf₁.2.2.1).join_mem hΔ hcd' ((Shape.lift_wf k₂).2 hwf₂.2.2.1)
   -- and its typing, from the two domains' own, joined at a *sort*
   have hdjty : TShape.HasType Δ
       ((d₁.lift (max n₁ n₂)).join (d₂.lift (max n₁ n₂))).T .type :=
@@ -701,7 +711,7 @@ theorem sound_sigma_dir {Γ : List Term} {A B : Term} {u v : Bool}
   have hcross : ShapeFun.Compat Shape.Compat Δ (A.subst σ)
       (ShapeFun.lift (.lift (max n₁ n₂)) g₁)
       (ShapeFun.lift (.lift (max n₁ n₂)) g₂) :=
-    graph_cross hAdm hAty hdj' (hAc hAdm hdj') ihBdir
+    graph_cross hAdm hAty hdj' hdjc ihBdir
       k₁ k₂ (fun e he => (hwf₁.2.2.2.1.1 e he).2.2.1) (fun e he => (hwf₂.2.2.2.1.1 e he).2.2.1)
       hdomj₁ hdomj₂ hbody₁ hbody₂
   -- the two Σ-shapes are compatible, so their join is well formed
@@ -758,7 +768,7 @@ The upper bound of two λ-shapes has one label (both come from the same
 term at the same stage) and the graphs appended. -/
 theorem sound_lam_dir {Γ : List Term} {A b : Term} {u : Bool}
     (hΓ : ⊢ Γ) (hAty : Γ ⊢ A : .sort u)
-    (hAc : CodeAt Γ A) (ihAdir : DirAt Γ A) (ihbdir : SoundDir (A :: Γ) b) :
+    (ihAdir : DirAt Γ A) (ihbdir : SoundDir (A :: Γ) b) :
     DirAt Γ (.lam A b) := by
   intro Δ σ ρ hAdm m₁ m₂ h₁ h₂
   have hΔ := hAdm.ctx
@@ -766,12 +776,12 @@ theorem sound_lam_dir {Γ : List Term} {A b : Term} {u : Bool}
   have hwρ : ρ.WF Δ _ := hAdm.wf
   cases h₁ with
   | bot => exact ⟨_, h₂.wf, h₂, TShape.bot_le' rfl, .refl h₂.wf⟩
-  | @lam _ _ _ _ n₁ g₁ d₁ _ _ hA₁ hd₁ hwf₁ hNV₁ hbody₁ hle₁ hAt
+  | @lam _ _ _ _ n₁ g₁ d₁ _ _ hA₁ hd₁ hc₁ hwf₁ hNV₁ hbody₁ hle₁ hAt
   cases h₂ with
   | bot =>
     refine ⟨_, TShape.WF.T.2 hwf₁, ?_, hle₁, TShape.bot_le' rfl⟩
-    exact .lam hA₁ hd₁ hwf₁ hNV₁ hbody₁ (.refl hwf₁) hAt
-  | @lam _ _ _ _ n₂ g₂ d₂ _ _ hA₂ hd₂ hwf₂ hNV₂ hbody₂ hle₂
+    exact .lam hA₁ hd₁ hc₁ hwf₁ hNV₁ hbody₁ (.refl hwf₁) hAt
+  | @lam _ _ _ _ n₂ g₂ d₂ _ _ hA₂ hd₂ hc₂ hwf₂ hNV₂ hbody₂ hle₂
   have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hAty⟩
   have k₁ : n₁ ≤ max n₁ n₂ := Nat.le_max_left ..
   have k₂ : n₂ ≤ max n₁ n₂ := Nat.le_max_right ..
@@ -779,6 +789,7 @@ theorem sound_lam_dir {Γ : List Term} {A b : Term} {u : Bool}
   have ⟨hcd, hdj⟩ := ihAdir.join hAdm hA₁ hA₂
   have hdjty : (d₁.join d₂).HasType Δ .type :=
     hd₁.join_sort' hΔ rfl hd₂ hcd
+  have hdjc : (d₁.join d₂).WF Δ (A.subst σ) := hc₁.join hΔ hcd hc₂
   have ⟨hled₁, hled₂⟩ := TShape.le_join hΔ hA₁.wf hA₂.wf hcd
   have hdomj₁ e (he : e ∈ g₁) : (d₁.join d₂).Named Δ e.inp.T e.tm :=
     (hNV₁ e he).mono_r hΔ hled₁ hdjty
@@ -788,7 +799,7 @@ theorem sound_lam_dir {Γ : List Term} {A b : Term} {u : Bool}
   have hcross : ShapeFun.Compat Shape.Compat Δ (A.subst σ)
       (ShapeFun.lift (.lift (max n₁ n₂)) g₁)
       (ShapeFun.lift (.lift (max n₁ n₂)) g₂) :=
-    graph_cross hAdm hAty hdj (hAc hAdm hdj) ihbdir
+    graph_cross hAdm hAty hdj hdjc ihbdir
       k₁ k₂ (fun e he => (hwf₁.2.2.1.1 e he).2.2.1) (fun e he => (hwf₂.2.2.1.1 e he).2.2.1)
       hdomj₁ hdomj₂ hbody₁ hbody₂
   -- the two λ-shapes are compatible, so their join is well formed
@@ -805,7 +816,7 @@ theorem sound_lam_dir {Γ : List Term} {A b : Term} {u : Bool}
         ShapeFun.lift (Shape.lift (max n₁ n₂)) g₂)) :=
     hwS₁.join hΔ hcS hwS₂
   refine ⟨_, TShape.WF.T.2 hwSJ, ?_, hle₁.trans hΔ ?_, hle₂.trans hΔ ?_⟩
-  refine .lam hdj hdjty hwSJ ?_ ?_ (.refl hwSJ) ⟨u, hAty⟩
+  refine .lam hdj hdjty hdjc hwSJ ?_ ?_ (.refl hwSJ) ⟨u, hAty⟩
   · -- inputs typed at the joined domain, with their names
     intro e he
     match List.mem_append.1 he with
@@ -1156,15 +1167,15 @@ theorem dir_natCase {Γ : List Term} {C M a b : Term} (hΓ : ⊢ Γ)
     | natCase_succ hM₂ =>
       obtain ⟨_, hwz, _, hz₁, hz₂⟩ := ihM hAdm hM₁ hM₂
       cases hz₁.zero_succ_absurd hz₂
-  | @natCase_succ _ _ _ _ _ _ _ _ n₁ v₁ t₁ hM₁ heq₁ hbody₁ hMt
+  | @natCase_succ _ _ _ _ _ _ _ _ n₁ v₁ t₁ hM₁ heq₁ hsl₁ hbody₁ hMt
   cases h₂ with
   | bot =>
     refine ⟨_, hbody₁.wf, ?_, .refl hbody₁.wf, TShape.bot_le' rfl⟩
-    exact .natCase_succ hM₁ heq₁ hbody₁ hMt
+    exact .natCase_succ hM₁ heq₁ hsl₁ hbody₁ hMt
   | natCase_zero hM₂ =>
     obtain ⟨_, hwz, _, hz₁, hz₂⟩ := ihM hAdm hM₁ hM₂
     cases hz₂.zero_succ_absurd hz₁
-  | @natCase_succ _ _ _ _ _ _ _ _ n₂ v₂ t₂ hM₂ heq₂ hbody₂
+  | @natCase_succ _ _ _ _ _ _ _ _ n₂ v₂ t₂ hM₂ heq₂ _ hbody₂
   -- one `succ`-shape above both, so one slot above both predecessors
   obtain ⟨z, hwz, hz, hz₁, hz₂⟩ := ihM hAdm hM₁ hM₂
   obtain ⟨k, w, rfl⟩ := hz₁.succ_ub
@@ -1176,9 +1187,9 @@ theorem dir_natCase {Γ : List Term} {C M a b : Term} (hΓ : ⊢ Γ)
   -- both bodies at that one slot, and bounded across the label equation
   have hB₁ := hbody₁.mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, hv₁⟩)
   have hB₂ := hbody₂.mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, hv₂⟩)
-  obtain ⟨s, hws, _, hs, hs₂, hs₁⟩ := ihb (hAdm.cons_pred hMty hz ht.hasType.1)
-    (hAdm.cons_pred hMty hz ht.hasType.2) Wcons hB₂ hB₁
-  exact ⟨s, hws, .natCase_succ hz heq₁ hs hMt, hs₁, hs₂⟩
+  obtain ⟨s, hws, _, hs, hs₂, hs₁⟩ := ihb (hAdm.cons_pred ht.hasType.1 (hMty.pred_slot hAdm hz))
+    (hAdm.cons_pred ht.hasType.2 (hMty.pred_slot hAdm hz)) Wcons hB₂ hB₁
+  exact ⟨s, hws, .natCase_succ hz heq₁ (hMty.pred_slot hAdm hz) hs hMt, hs₁, hs₂⟩
 
 /-- Directedness for `.Y`.
 

@@ -24,8 +24,8 @@ open DomainSemantics
 /-! ## The headline theorems -/
 
 -- **Soundness**: the labelled domain interpretation respects definitional
--- equality.  Four conclusions in one induction (equality, saturating
--- typing, both `Pinned`s), every rule, Σ's η included.
+-- equality.  Three conclusions in one induction (equality, saturating
+-- typing, directedness), every rule, Σ's η included.
 /-- info: 'DomainSemantics.IsDefEq.sound' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms IsDefEq.sound
 

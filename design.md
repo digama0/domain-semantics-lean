@@ -410,9 +410,10 @@ speak about.
 Running under `Adm` means a recursive call under a binder is at a stage
 extended by a *slot*. The joined argument has to be named at a joined
 approximant of the annotation, and that approximant has to be a code,
-which the annotation's `CodeAt` gives (`Adm.cons_slot`; `Adm.cons_slot₂`
-for the moved stage). `natCase`'s predecessor slot is typed by the
-scrutinee's `TypedAt` (`Adm.cons_pred`).
+which is the two clauses' own domain codes joined (`TShape.WF.join`,
+then `Adm.cons_slot`; `Adm.cons_slot₂` for the moved stage). `natCase`'s
+predecessor slot is the clause's own, and two of them are one slot by the
+scrutinee's `TypedAt` (`TypedAt.pred_slot`, `Adm.cons_pred`).
 
 `Directed.lean` holds the cases: one directedness lemma per typing rule
 (`sound_forallE_dir`, `dir_pair`, `dir_app` and so on, each the whole of
@@ -431,7 +432,7 @@ directedness as a premise, which the induction hypothesis supplies:
 For a substitution the premise is `Subst.Dir`, directedness of every
 in-range slot; nothing ever asks about a slot the stage does not type
 (see *Where a substitution ends* below). The merges (`to_substTerm`,
-`body_merge`, `Subst.Saturates.lift`, the `Valuation.Approx` joins) take
+`body_merge`, the `Valuation.Approx` joins) take
 it, `Subst.Dir.lift` carries it under a binder (through `DirAt.weak'`),
 and at `Subst.one a` it is `a`'s own (`Subst.Dir.one`).
 
@@ -489,39 +490,29 @@ would:
   subterm sort proofs, so each is one induction whose only case with
   content is the former's congruence rule. The strengthening lemmas take
   the subject's typing and invert it a layer at a time.
-- **`Term.Pinned t Γ`** (`Interp.lean`), built from `IsTypeAt`
-  (itself `TypedAt` at the top sort together with `CodeAt`) and
-  `TypedAt`: the *semantic* counterpart of those, being the clause
-  conditions that `Interp.to_substTerm` consumes. It is a conclusion of
-  soundness, not a hypothesis, and is quantified over stages. It mentions
-  a subterm only where a clause interprets one, that consumer recursing
-  exactly where the clauses do: `id` and `refl` are `True`, a `natCase`'s
-  motive and a `tr`'s proof do not appear, and `Y` asks only that its
-  annotation be a type. The `app` and `snd` clauses contribute nothing of
-  their own: their label conditions (`Δ ⊢ a[σ] : A`, and the pair's name
-  `a₀ ≡ (fst p)[σ]`) are statements in `Δ`, which a substitution in the
-  term rewrites (`subst_subst`) and a strengthening leaves alone. Each
-  conjunct is one half of a subterm's own `SoundTy`, which is what lets
-  the induction discharge it: `IsTypeAt` at a binder is `SoundTy` at a
-  sort.
-- **`Subst.Saturates`** and **`Valuation.Approx`**: every valuation that
-  approximates a substitution lies below an *admissible* one. intgrah's
-  `SourceAdmissible` together with his `SingleSubstitution`, and what
-  lets the `Pinned` conditions be read at the source stage.
+- **The binder clauses carry their slot.** At every binder
+  `Interp.to_substTerm` rebuilds the extended stage's admissibility,
+  which needs the slot's code: an approximant of the annotation naming
+  it. Each binder clause carries that as a premise (the domain code at
+  `lam`, inside `Shape.WF` at `forallE` and `sigma`, the whole
+  `TShape.Slot` at `pair`, `Y`, `tr` and `natCase_succ`), and it is a
+  statement in `Δ`, which a substitution in the term rewrites
+  (`subst_subst`) and a strengthening leaves alone. So are the `app` and
+  `snd` clauses' label conditions (`Δ ⊢ a[σ] : A`, and the pair's name
+  `a₀ ≡ (fst p)[σ]`). The lemma therefore reads nothing beyond the
+  interpretation, as his `HasSubstitution` reads nothing beyond `⟦t⟧`.
 
-**Admissibility is not upward closed**, and that is what decides where
-the `Pinned` conditions live. Enlarging a valuation breaks its slots'
-typings, typing being a lower set. So the conditions cannot be stated at
-the stage `to_substTerm` reconstructs: transporting a subterm's `SoundTy`
-across `θ` would read it under the valuation that lemma *builds*, which
-need not be admissible, and "enlarge it until it hosts the
-type-approximants `Adm` wants" does not close, each enlargement needing
-its new slots typed at a bigger valuation again. Stating them on the `Γ`
-side and carrying `Subst.Saturates` is what closes it, and the only `θ`
-that arises is `one a` lifted, which is why saturation is available. This
-is the ideal-versus-approximant gap in its third place (§2 has the other
-two, join-closure and lower-closure of typing): on his side the
-`Γ`-valuation *is* `⟦θ⟧`, one object, admissible by construction.
+**Admissibility is not upward closed**, and that is why the codes are
+clause premises. Enlarging a valuation breaks its slots' typings, typing
+being a lower set. The valuation `to_substTerm` builds is a join of the
+subterms' and need not be admissible, so a code read off the annotation's
+`SoundTy` would have to be read at some other, admissible valuation above
+it, and "enlarge it until it hosts the type-approximants `Adm` wants"
+does not close, each enlargement needing its new slots typed at a bigger
+valuation again. A code the clause carries moves with the interpretation
+instead. This is the ideal-versus-approximant gap in its third place (§2
+has the other two, join-closure and lower-closure of typing): on his side
+the `Γ`-valuation *is* `⟦θ⟧`, one object, admissible by construction.
 
 Two ways of pinning a label that the model does not take. **Annotating
 `Term.app`** with its domain would pin it, at the price of changing the
@@ -533,17 +524,16 @@ existential and `to_substTerm` still has to invent `Γ`-level data.
 ## 5. What soundness says
 
 `IsDefEq.sound` takes `⊢ Γ` and `Γ ⊢ t ≡ t' : A` and returns a record
-with five fields (four notions, `pin` once per side) proved in
-one induction over every rule:
+with three fields, one per notion, proved in one induction over every
+rule:
 
 | field | meaning | intgrah |
 |---|---|---|
 | `eq : SoundEq Γ t t'` | the two sides have the same approximants at every admissible stage | `HasEquality` |
 | `ty : SoundTy Γ t A` | **semantic typing**: every approximant sits below one that is a `Slot` at an approximant of `A` | `HasFixedness` read through "ideal = set of approximants", with the names added |
-| `pin`, `pin'` | both sides are `Pinned` | fields of `RawTermProperties` |
 | `dir` | the left side is directed across definitionally equal admissible stages (§3) | `HasIdeality`, plus the quotient's stage invariance |
 
-Five fields, four notions, and nothing syntactic: the record says only
+Three fields and nothing syntactic: the record says only
 what the model adds. `SoundTy` is the *saturating* form and the only
 semantic typing notion. The weaker reading — every approximant is itself
 typed at one of `A` — is `SoundTy.approx`, a consequence: typing is
@@ -581,53 +571,39 @@ uniqueness is derived from it.
 
 ### Why they are one induction
 
-They cannot be separated: the four notions (`eq`, `ty`, `pin`, `dir`)
-are one strongly connected component. Reading `X ← Y` as "the proof of
-`X` consumes `Y` at a subterm", nine of the twelve possible edges are
-there.
+They cannot be separated: the three notions (`eq`, `ty`, `dir`) are one
+strongly connected component. Reading `X ← Y` as "the proof of `X`
+consumes `Y` at a subterm", all six possible edges are there.
 
-| | ← `eq` | ← `ty` | ← `pin` | ← `dir` |
-|---|---|---|---|---|
-| **`eq`** | — | yes | yes | yes |
-| **`ty`** | yes | — | yes | yes |
-| **`pin`** | *no* | yes | — | *no* |
-| **`dir`** | yes | yes | *no* | — |
+| | ← `eq` | ← `ty` | ← `dir` |
+|---|---|---|---|
+| **`eq`** | — | yes | yes |
+| **`ty`** | yes | — | yes |
+| **`dir`** | yes | yes | — |
 
 Every edge is at a subterm, which is what a simultaneous induction is
 for. The ones that carry the argument:
 
-- **`pin` ← `ty`.** `Term.Pinned` at a binder is `IsTypeAt Γ A` together
-  with the subterms' own, and `IsTypeAt` comes from `SoundTy` at a sort
-  (`SoundTy.isTypeAt`). It is not a notion of its own: it is `TypedAt Γ A
-  (.sort true) ∧ CodeAt Γ A`, and `IsTypeAt.apply` reads the pair off at a
-  stage, the `⊥` witness `TypedAt` allows being no weaker because typing
-  is monotone in the type.
-- **`dir` ← `ty`.** A binder's bundle reads the annotation's `CodeAt`,
-  to extend the stage by a slot (§3), and `stage_app`/`stage_snd` read the
+- **`dir` ← `ty`.** `stage_app`/`stage_snd` read the
   function's/pair's label off its `SoundTy` (`PinApp.of_sound`,
   `PinSnd.of_sound`, intgrah's `HasFixedness` together with
   `outputAtom_rawPi_fixed_support`): the query moves with the stage only
-  at a label that is the argument's type there.
+  at a label that is the argument's type there. `dir_natCase` reads the
+  scrutinee's `TypedAt` to make its predecessor a slot.
+- **`dir` ← `eq`.** The right-hand side's directedness is the left one's,
+  moved across the equation (`SoundDir.of_eq`), as intgrah's `symm`
+  rebuilds the right side's fixedness through `agrees`; `pair`, `Y` and
+  `tr` need it for the right-hand codomain, body and motive.
 - **`ty` ← `dir`, `eq` ← `dir`.** Joining two approximants of a subterm,
   which `sound_app_dom`, `sound_beta`, `Interp.inst` and the merges do,
   takes its directedness; `sound_pair_eq` moves the codomain along the
   first component by its `StageInv`.
-- **`ty` ← `pin`.** Every `sound_*_dom` takes the codomain's or motive's
-  `Pinned`, because saturating the result means instantiating, and
-  `Interp.inst` is what consumes `Pinned`.
 - **`ty` ← `eq`.** `symm` rebuilds it for the other side
   (`SoundTy.of_eq`).
 - **`eq` ← both others**, at the computation rules: `sound_beta`,
   `sound_Y_unfold` and `SoundEq.inst_cod` each take some of them.
 
-So the tightest cycles are two long: `eq ↔ ty`, `pin ↔ ty` and
-`dir ↔ ty`.
-
-**`pin` does not need `eq`**: the right-hand side's `pin'` is built
-from the *other* side's `ty`, moved across by `SoundTy.of_eq`, not from
-the equation.  The right-hand side's directedness is the left one's,
-moved across the equation (`SoundDir.of_eq`), as intgrah's `symm`
-rebuilds the right side's fixedness through `agrees`.
+So every pair of notions is a two-long cycle.
 
 At the type formers the saturation comes from `SoundTy.of_sort` applied to
 a `TypedAt`, which is what `sound_forallE_typedAt` and friends produce.
@@ -651,10 +627,7 @@ atoms' own `SoundTy`s (`soundTy_sort`, `soundTy_nat`, `soundTy_unit`,
 `soundTy_zero`, hypothesis-free theorems rather than cases of the
 induction) are proved *through* `of_typedAt`, so asking it for a `SoundTy`
 of the type would make `soundTy_sort` refer to itself. Everywhere else the
-type's `CodeAt` is a `SoundTy … (.sort u)`. The directedness lemmas read
-a binder annotation's `CodeAt` too: a joined argument extends an
-admissible stage only as a slot, and a slot's approximant is a code
-(`Adm.cons_slot`).
+type's `CodeAt` is a `SoundTy … (.sort u)`.
 
 ## 6. Why the naming is there
 
@@ -748,10 +721,10 @@ A dash means the notion has no counterpart on that side.
 | `normalizedBodyAction`: the body read at `rawExtend ⟦A⟧ x` | the binder clauses read it at the entry's own input, and demand that input typed at the domain (§5) |
 | `application_piOperator_fixed` | `Interp.lam_label_ty` for the support half, `SoundTy`'s saturation for the normalisation half |
 | `HasEquality`, `HasFixedness` | `SoundEq`, `SoundTy` |
-| `HasSubstitution`, `HasRenaming`, fields of `RawTermProperties` proved inside the main induction | `Interp.to_substTerm`, `Interp.weak'`/`unweak`, standalone lemmas taking `Term.Pinned` and `Subst.Saturates` instead |
+| `HasSubstitution`, `HasRenaming`, fields of `RawTermProperties` proved inside the main induction | `Interp.to_substTerm`, `Interp.weak'`/`unweak`, standalone lemmas whose only semantic hypothesis is the substitution's directedness |
 | `SingleSubstitution.variable_eq` | `Interp.bvar_iff` |
 | `SourceAdmissible` | `Adm`, plus the naming his quotient makes unnecessary (§6) |
-| `SourceAdmissible` with `SingleSubstitution` | `Subst.Saturates` |
+| `SourceAdmissible` with `SingleSubstitution` | the binder clauses' slot premises (§4) |
 | `Ctx.extension` unquotiented, hence `contextConversion` and `HasRenaming` | nothing: `Interp`'s context index is phantom (`Interp.ctx`) |
 | `rawExtend ⟦C[b/]⟧ ⟦x⟧` as the value of `tr` | the `tr` clause's two typing premises |
 | `IsIdealValued`: the body action directed at every input | `SoundDir (A::Γ) B` at every admissible slot |
