@@ -31,8 +31,8 @@ read a component off a pair shape exactly as `app` reads an output off a
 After the relation's own theory comes what a *stage* has to satisfy for it
 to be of use: admissibility `Adm`, the three valuation relations it is
 bounded by, and the semantic side conditions that `Interp.to_substTerm`
-needs and the subject's syntax does not supply (`IsTypeAt`, `PinApp` and
-`PinSnd`, collected per former as `Term.Pinned`).  All of them are stated
+needs and the subject's syntax does not supply (`IsTypeAt`, collected
+over the binders as `Term.Pinned`).  All of them are stated
 without `SoundTy`, which is what keeps this file below soundness. -/
 
 namespace DomainSemantics
@@ -131,9 +131,9 @@ inductive Interp (Δ : List Term) : List Term → Term → Subst → Valuation �
     Interp Δ Γ a σ ρ x →
     TEvaluates Δ g A (a.subst σ) x y →
     TShape.LE Δ m y →
-    -- the label types the argument, *stably*: this is what makes the clause
-    -- stage-invariant, and the only place the lookup's type is pinned
-    Stable Δ Γ σ a A →
+    -- the label types the argument at the stage: the only place the
+    -- lookup's type is pinned
+    Δ ⊢ a.subst σ : A →
     Interp Δ Γ (.app F a) σ ρ m
   /-- The binder rule.  The shape is labelled by the domain `A[σ]`, and
   each entry of the graph is a *probe*: a label term `e.tm` at a type
@@ -208,7 +208,6 @@ inductive Interp (Δ : List Term) : List Term → Term → Subst → Valuation �
       Interp Δ Γ p σ ρ (Shape.T (n := n+1) (ShapeS.pair A₀ a₀ x y)) →
       Δ ⊢ a₀ ≡ (Term.fst p).subst σ : A₀ →
       TShape.LE Δ m (Shape.T y) →
-      Stable Δ Γ σ (Term.fst p) A₀ →
       Interp Δ Γ (.snd p) σ ρ m
   /-- The equation is what the `succ` branch also carries, and for the same
   reason: the *type* of a `natCase` is `C[M]`, and the branch's value is
@@ -336,7 +335,7 @@ theorem Interp.mono (hΔ : ⊢ Δ) {Γ : List Term} {t : Term} {σ ρ} {m m' : T
   | pair ha hb hA hd hslot hwf hcode hcty h1 hAt hat =>
     exact .pair ha hb hA hd hslot hwf hcode hcty (h.trans hΔ h1) hAt hat
   | fst hp h1 => exact .fst hp (h.trans hΔ h1)
-  | snd hp hlab h1 hty => exact .snd hp hlab (h.trans hΔ h1) hty
+  | snd hp hlab h1 => exact .snd hp hlab (h.trans hΔ h1)
   | natCase_zero hM hz _ hMt _ iha => exact .natCase_zero hM hz (iha h) hMt
   | natCase_succ hM heq _ hMt _ ihb => exact .natCase_succ hM heq (ihb h) hMt
   | Y hself hA hdty hslot _ hAt hYt _ _ ihb => exact .Y hself hA hdty hslot (ihb h) hAt hYt
@@ -371,7 +370,7 @@ theorem Interp.mono_val {Γ : List Term} {t : Term} {σ} {ρ ρ' : Valuation} {m
     refine .pair (iha hρ) (ihb hρ) (ihA hρ) hd hslot hwf ?_ hcty h1 hAt hat
     exact ihcode (Valuation.LE.push.2 ⟨hρ, .refl (TShape.WF.T.2 hwf.2.2.2.1)⟩)
   | fst _ h1 ihp => exact .fst (ihp hρ) h1
-  | snd _ hq h1 hty ihp => exact .snd (ihp hρ) hq h1 hty
+  | snd _ hq h1 ihp => exact .snd (ihp hρ) hq h1
   | natCase_zero _ hz _ hMt ihM iha => exact .natCase_zero (ihM hρ) hz (iha hρ) hMt
   | natCase_succ hM heq _ hMt ihM ihb =>
     refine .natCase_succ (ihM hρ) heq ?_ hMt
@@ -441,7 +440,7 @@ theorem Interp.ctx {Δ Γ : List Term} {t σ ρ m} (H : Interp Δ Γ t σ ρ m)
   | nat h => exact .nat h
   | zero h => exact .zero h
   | succ _ h ih => exact .succ (ih hΓ' W hL) h
-  | app _ _ hev h hty ihF iha => exact .app (ihF hΓ' W hL) (iha hΓ' W hL) hev h (hty.ctx W)
+  | app _ _ hev h hty ihF iha => exact .app (ihF hΓ' W hL) (iha hΓ' W hL) hev h hty
   | @lam _ _ _ _ _ _ _ A _ _ hd hwf hNV _ h hAt ihA ihbody =>
     obtain ⟨u, hA⟩ := hAt
     have hA' : Γ' ⊢ A ≡ A : .sort u := hA.ctx_id hΓ' W
@@ -470,7 +469,7 @@ theorem Interp.ctx {Δ Γ : List Term} {t σ ρ m} (H : Interp Δ Γ t σ ρ m)
       (hat.ctx_id hΓ' W)
     exact ihcode ⟨hΓ', _, hA'⟩ (W.id_lift hΓ' hA) (Lookup.cons_transport hL)
   | fst _ h ihp => exact .fst (ihp hΓ' W hL) h
-  | snd _ hlab h hty ihp => exact .snd (ihp hΓ' W hL) hlab h (hty.ctx W)
+  | snd _ hlab h ihp => exact .snd (ihp hΓ' W hL) hlab h
   | natCase_zero _ hz _ hMt ihM iha =>
     exact .natCase_zero (ihM hΓ' W hL) hz (iha hΓ' W hL) (hMt.ctx_id hΓ' W)
   | natCase_succ hM heq _ hMt ihM ihb =>
@@ -656,8 +655,8 @@ theorem Interp.weak' {Δ : List Term} {Γ t σ' ρ m l} (hΓ : ⊢ Γ)
   | zero h1 => exact .zero h1
   | succ _ h1 ihv => exact .succ (ihv hΓ WΓ hρ rfl) h1
   | app _ _ hev h1 hty ihF iha =>
-    rw [← subst_lift'] at hev
-    exact .app (ihF hΓ WΓ hρ rfl) (iha hΓ WΓ hρ rfl) hev h1 (hty.weak' hΓ WΓ)
+    rw [← subst_lift'] at hev hty
+    exact .app (ihF hΓ WΓ hρ rfl) (iha hΓ WΓ hρ rfl) hev h1 hty
   | lam _ hd hwf hNV _ h1 hAt ihA ihbody =>
     rw [← subst_lift'] at hwf h1
     obtain ⟨u, hA⟩ := hAt
@@ -689,9 +688,9 @@ theorem Interp.weak' {Δ : List Term} {Γ t σ' ρ m l} (hΓ : ⊢ Γ)
       (by rw [subst_lift']; exact Subst.lift_l_cons.symm)
     cases i <;> simp_all [Valuation.push]
   | fst _ h1 ihp => exact .fst (ihp hΓ WΓ hρ rfl) h1
-  | snd _ hlab h1 hty ihp =>
+  | snd _ hlab h1 ihp =>
     rw [← subst_lift'] at hlab
-    exact .snd (ihp hΓ WΓ hρ rfl) hlab h1 (by simpa using hty.weak' hΓ WΓ)
+    exact .snd (ihp hΓ WΓ hρ rfl) hlab h1
   | natCase_zero _ hz _ hMt ihM iha =>
     rw [← subst_lift'] at hz
     exact .natCase_zero (ihM hΓ WΓ hρ rfl) hz (iha hΓ WΓ hρ rfl) (by simpa using hMt.weak' WΓ)
@@ -755,8 +754,8 @@ theorem Interp.of_substTerm {Δ Γ : List Term} {t : Term} {τ ρ' m} (hΔ : ⊢
   | succ _ h1 ihv => exact .succ (ihv hΓ' Wθ hτ hθ) h1
   | app _ _ hev h1 hty ihF iha =>
     subst hτ
-    rw [← subst_subst] at hev
-    exact .app (ihF hΓ' Wθ rfl hθ) (iha hΓ' Wθ rfl hθ) hev h1 (hty.substTerm Wθ)
+    rw [← subst_subst] at hev hty
+    exact .app (ihF hΓ' Wθ rfl hθ) (iha hΓ' Wθ rfl hθ) hev h1 hty
   | @lam _ _ _ _ _ _ _ A _ hA hd hwf hNV hbody h1 hAt ihA ihbody =>
     subst hτ
     rw [← subst_subst] at hwf h1
@@ -810,10 +809,10 @@ theorem Interp.of_substTerm {Δ Γ : List Term} {t : Term} {τ ρ' m} (hΔ : ⊢
       | succ hlk => exact weak' (l := .skip .refl) hΓ' (hθ hlk) (.skip .refl) (fun _ => rfl)
     · simpa [← subst_subst] using h1
   | fst _ h1 ihp => exact .fst (ihp hΓ' Wθ hτ hθ) h1
-  | snd _ hlab h1 hty ihp =>
+  | snd _ hlab h1 ihp =>
     subst hτ
     rw [← subst_subst] at hlab
-    exact .snd (ihp hΓ' Wθ rfl hθ) hlab h1 (by simpa using hty.substTerm Wθ)
+    exact .snd (ihp hΓ' Wθ rfl hθ) hlab h1
   | natCase_zero _ hz _ hMt ihM iha =>
     subst hτ
     rw [← subst_subst] at hz
@@ -893,8 +892,8 @@ theorem Interp.unweak {Δ : List Term} (hΔ : ⊢ Δ) {t : Term} {Γ Γ' : List 
   | app F a ihF iha =>
     obtain ⟨⟨_, _, hAF⟩, _, hAa⟩ := hAnn.app_regular (.inl rfl)
     cases H with | bot => exact .bot | app hF hx hev hle hty
-    rw [subst_lift'] at hev
-    exact .app (ihF hΓ hAF WΓ hd hρ hF) (iha hΓ hAa WΓ hd hρ hx) hev hle (hty.unweak WΓ hd)
+    rw [subst_lift'] at hev hty
+    exact .app (ihF hΓ hAF WΓ hd hρ hF) (iha hΓ hAa WΓ hd hρ hx) hev hle hty
   | lam A b ihA ihb =>
     obtain ⟨⟨u, hA⟩, _, hAb⟩ := hAnn.lam_regular (.inl rfl)
     have hAA := hA
@@ -961,10 +960,10 @@ theorem Interp.unweak {Δ : List Term} (hΔ : ⊢ Δ) {t : Term} {Γ Γ' : List 
     obtain ⟨_, _, hAp⟩ := hAnn.fst_regular (.inl rfl)
     exact .fst (ih hΓ hAp WΓ hd hρ hp) hle
   | snd p ih =>
-    cases H with | bot => exact .bot | snd hp hev hle hty
+    cases H with | bot => exact .bot | snd hp hev hle
     simp only [Term.subst, subst_lift'] at hev
     obtain ⟨_, _, hAp⟩ := hAnn.snd_regular (.inl rfl)
-    exact .snd (ih hΓ hAp WΓ hd hρ hp) hev hle (Stable.unweak (a := .fst p) WΓ hd hty)
+    exact .snd (ih hΓ hAp WΓ hd hρ hp) hev hle
   | natCase C M a b ihC ihM iha ihb =>
     obtain ⟨hMt, ⟨_, hAa⟩, _, hAb⟩ := hAnn.natCase_regular (.inl rfl)
     have hAM := hMt
@@ -1169,21 +1168,16 @@ theorem Adm.cons {Δ Γ : List Term} {A : Term} {σ ρ x a} (h : Adm Δ Γ σ.ta
 
 `Interp.to_substTerm` takes an interpretation of `t[θ]` in `Γ'` apart and
 rebuilds it for `t` in `Γ`.  Most of each clause's premises come back from
-the subject's typing, inverted a layer at a time (`Regular.lean`); two do
-not, and both are *semantic*:
+the subject's typing, inverted a layer at a time (`Regular.lean`).  The
+ones about labels are statements in `Δ`, which the substitution does not
+touch.  What is left is *semantic*: at a binder, rebuilding the extended
+stage's admissibility needs every approximant of the annotation to be a
+type (`IsTypeAt`).
 
-* at a binder, rebuilding the extended stage's admissibility needs every
-  approximant of the annotation to be a type (`IsTypeAt`);
-* at an `app` or `snd`, the clause's label link has to be recognised in
-  the smaller context, and what does that is the function's — resp. the
-  pair's — own typing (`PinApp`, `PinSnd`).
-
-These are `HasFixedness` in the original, where `HasSubstitution.app`
-takes it as a hypothesis and `outputAtom_rawPi_fixed_support` turns it
-into exactly this: a non-`⊥` response sits at a genuine point of the
-domain.  They are stated here without `SoundTy`, so that `Interp.lean`
-stays below it, and discharged in `Sound.lean` as a third conclusion of
-`IsDefEq.sound` (`design.md` §4). -/
+This is `HasFixedness` in the original, as `HasSubstitution` takes it.
+It is stated here without `SoundTy`, so that `Interp.lean` stays below
+it, and discharged in `Sound.lean` as a conclusion of `IsDefEq.sound`
+(`design.md` §4). -/
 
 /-- **Every valuation approximating `θ` is below an admissible one that
 still approximates it.**  `Adm` is not upward closed — enlarging a
@@ -1227,23 +1221,8 @@ theorem TypedAt.apply {Γ Δ : List Term} {A : Term} {σ ρ} {c : TShape}
   obtain ⟨a, ha, hca⟩ := h hAdm hc
   exact hca.mono_r hAdm.ctx _ ha.le_sort .sort
 
-/-- A λ-shape approximating `F` has its label definitionally equal to the
-argument's type at the stage.  In the original this is the function's
-Π-fixedness and `outputAtom_rawPi_fixed_support`; here it is
-`Interp.lam_label_ty` on `SoundTy F (Π A B)`. -/
-def PinApp (Γ : List Term) (F a : Term) : Prop :=
-  ∀ {{Δ : List Term}} {σ ρ} {n} {A : Term} {g : ShapeFun n}, Adm Δ Γ σ ρ →
-    Interp Δ Γ F σ ρ (Shape.T (n := n+1) (ShapeS.lam A g)) → Stable Δ Γ σ a A
-
-/-- The Σ twin, for `snd`: a pair shape approximating `p` has its label
-definitionally equal to the type of `fst p` at the stage. -/
-def PinSnd (Γ : List Term) (p : Term) : Prop :=
-  ∀ {{Δ : List Term}} {σ ρ} {n} {A a₀ : Term} {x y : Shape n}, Adm Δ Γ σ ρ →
-    Interp Δ Γ p σ ρ (Shape.T (n := n+1) (ShapeS.pair A a₀ x y)) →
-    Stable Δ Γ σ (Term.fst p) A
-
-/-- The two gathered over the whole term, structurally — the semantic
-counterpart of the shallow inversions in `Regular.lean`.
+/-- `IsTypeAt` gathered over the whole term's binders, structurally (the
+semantic counterpart of the shallow inversions in `Regular.lean`).
 
 A subterm appears here only where `Interp` interprets it, since the only
 consumer is `Interp.to_substTerm`, which recurses exactly where the
@@ -1252,12 +1231,12 @@ interpretation), a `natCase`'s motive and a `tr`'s proof are absent for
 the same reason, and `Y` asks only that its annotation be a type — its
 own typing would have to be proved and nothing reads it. -/
 def Term.Pinned (Γ : List Term) : Term → Prop
-  | .app F a => PinApp Γ F a ∧ F.Pinned Γ ∧ a.Pinned Γ
+  | .app F a => F.Pinned Γ ∧ a.Pinned Γ
   | .lam A b => IsTypeAt Γ A ∧ A.Pinned Γ ∧ b.Pinned (A :: Γ)
   | .forallE A B | .sigma A B => IsTypeAt Γ A ∧ A.Pinned Γ ∧ B.Pinned (A :: Γ)
   | .pair A B a b => IsTypeAt Γ A ∧ A.Pinned Γ ∧ B.Pinned (A :: Γ) ∧ a.Pinned Γ ∧ b.Pinned Γ
   | .fst p => p.Pinned Γ
-  | .snd p => PinSnd Γ p ∧ p.Pinned Γ
+  | .snd p => p.Pinned Γ
   | .succ n => n.Pinned Γ
   | .natCase _ M a b => TypedAt Γ M .nat ∧ M.Pinned Γ ∧ a.Pinned Γ ∧ b.Pinned (.nat :: Γ)
   | .Y A b => IsTypeAt Γ A ∧ A.Pinned Γ ∧ b.Pinned (A :: Γ)
@@ -1333,26 +1312,6 @@ theorem IsTypeAt.weak' {Γ Γ' : List Term} {l : Lift} {A T : Term} (hΓ : ⊢ �
     IsTypeAt Γ' (A.lift' l) :=
   ⟨h.1.weak' hΓ hA WΓ, h.2.weak' hΓ hA WΓ⟩
 
-theorem PinApp.weak' {Γ Γ' : List Term} {l : Lift} {F a T : Term} (hΓ : ⊢ Γ)
-    (hF : Γ ⊢ F : T) (WΓ : Ctx.Lift' l Γ Γ') (h : PinApp Γ F a) :
-    PinApp Γ' (F.lift' l) (a.lift' l) := by
-  intro Δ σ ρ n A g hAdm hf
-  have hΔ := hAdm.ctx
-  have W := hAdm.stage
-  exact Stable.weak' hΓ WΓ
-    (h (hAdm.unlift hΔ hΓ WΓ W)
-      (hf.unweak hΔ hΓ hF WΓ W (fun _ => rfl)))
-
-theorem PinSnd.weak' {Γ Γ' : List Term} {l : Lift} {p T : Term} (hΓ : ⊢ Γ)
-    (hp : Γ ⊢ p : T) (WΓ : Ctx.Lift' l Γ Γ') (h : PinSnd Γ p) :
-    PinSnd Γ' (p.lift' l) := by
-  intro Δ σ ρ n A a₀ x y hAdm hf
-  have hΔ := hAdm.ctx
-  have W := hAdm.stage
-  exact Stable.weak' (a := .fst p) hΓ WΓ
-    (h (hAdm.unlift hΔ hΓ WΓ W)
-      (hf.unweak hΔ hΓ hp WΓ W (fun _ => rfl)))
-
 theorem Term.Pinned.weak' {t : Term} {Γ Γ' : List Term} {l : Lift} {T : Term} (hΓ : ⊢ Γ)
     (ht : Γ ⊢ t : T) (W : Ctx.Lift' l Γ Γ') (h : t.Pinned Γ) : (t.lift' l).Pinned Γ' := by
   induction t generalizing Γ Γ' l T with
@@ -1362,13 +1321,12 @@ theorem Term.Pinned.weak' {t : Term} {Γ Γ' : List Term} {l : Lift} {T : Term} 
     obtain ⟨_, _, hp⟩ := ht.fst_regular (.inl rfl)
     exact ih hΓ hp W h
   | app _ _ ihF iha =>
-    obtain ⟨hp, hF, ha⟩ := h
+    obtain ⟨hF, ha⟩ := h
     obtain ⟨⟨_, _, hAF⟩, _, hAa⟩ := ht.app_regular (.inl rfl)
-    exact ⟨hp.weak' hΓ hAF W, ihF hΓ hAF W hF, iha hΓ hAa W ha⟩
+    exact ⟨ihF hΓ hAF W hF, iha hΓ hAa W ha⟩
   | snd _ ih =>
-    obtain ⟨hp, hpp⟩ := h
     obtain ⟨_, _, hAnn⟩ := ht.snd_regular (.inl rfl)
-    exact ⟨hp.weak' hΓ hAnn W, ih hΓ hAnn W hpp⟩
+    exact ih hΓ hAnn W h
   | lam A b ihA ihb =>
     obtain ⟨hty, hPA, hPb⟩ := h
     obtain ⟨⟨u, hA⟩, _, hAb⟩ := ht.lam_regular (.inl rfl)

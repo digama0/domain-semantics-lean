@@ -67,17 +67,6 @@ entry's sort proof in the source and its head's equality in the target. `.nil`
 admits any `σ`, `σ'`, which is what leaves a substitution's junk slots past the
 end of `Γ` unconstrained (§3).
 
-**`Stable Δ Γ σ a A`** (`Label.lean`): reading `a` along `σ` and along any
-substitution equal to it gives two terms equal *at the label* `A`. The
-context `Δ` never moves. This is what an `app` or `snd` clause
-carries in place of "`a` has type `A₀` in `Γ`, and the label is `A₀` here". The
-two are interderivable where the argument's typing is at hand
-(`Stable.of_typed`, its only producer), but only this form survives
-`Stable.unweak`, the move to a *smaller* context: the existential "there is a
-type the term has, and the label is it" would have to re-match the clause's
-label against a strengthened typing, which is type uniqueness and so circular
-here. It carries one transport per `Interp` transport — eight in all.
-
 **`WHRed`** (`⤳`), weak-head reduction: β, the two projections, `natCase`,
 `Y`, and recursion on the head. It appears only above soundness, in subject
 reduction and progress, and is defined there, in `Consequences.lean`.
@@ -501,21 +490,20 @@ would:
   content is the former's congruence rule. The strengthening lemmas take
   the subject's typing and invert it a layer at a time.
 - **`Term.Pinned t Γ`** (`Interp.lean`), built from `IsTypeAt`
-  (itself `TypedAt` at the top sort together with `CodeAt`), `TypedAt`,
-  `PinApp`, `PinSnd`: the *semantic* counterpart of those,
-  being the clause conditions that `Interp.to_substTerm` consumes. It is
-  a conclusion of soundness, not a hypothesis, and is quantified over
-  stages and over substitutions equal to the stage's. It mentions a subterm
-  only where a clause interprets one, that consumer recursing exactly
-  where the clauses do: `id` and `refl` are `True`, a `natCase`'s motive
-  and a `tr`'s proof do not appear, and `Y` asks only that its annotation
-  be a type. The `app` and `snd`
-  clauses need this rather than a typing, because a typing cannot be
-  strengthened out of a larger context while a stage can be extended into
-  one. Each conjunct is one half of a subterm's own `SoundTy`, which is
-  what lets the induction discharge it: `IsTypeAt` at a binder is
-  `SoundTy` at a sort, and `PinApp`/`PinSnd` are what intgrah gets from
-  `HasFixedness` together with `outputAtom_rawPi_fixed_support`.
+  (itself `TypedAt` at the top sort together with `CodeAt`) and
+  `TypedAt`: the *semantic* counterpart of those, being the clause
+  conditions that `Interp.to_substTerm` consumes. It is a conclusion of
+  soundness, not a hypothesis, and is quantified over stages. It mentions
+  a subterm only where a clause interprets one, that consumer recursing
+  exactly where the clauses do: `id` and `refl` are `True`, a `natCase`'s
+  motive and a `tr`'s proof do not appear, and `Y` asks only that its
+  annotation be a type. The `app` and `snd` clauses contribute nothing of
+  their own: their label conditions (`Δ ⊢ a[σ] : A`, and the pair's name
+  `a₀ ≡ (fst p)[σ]`) are statements in `Δ`, which a substitution in the
+  term rewrites (`subst_subst`) and a strengthening leaves alone. Each
+  conjunct is one half of a subterm's own `SoundTy`, which is what lets
+  the induction discharge it: `IsTypeAt` at a binder is `SoundTy` at a
+  sort.
 - **`Subst.Saturates`** and **`Valuation.Approx`**: every valuation that
   approximates a substitution lies below an *admissible* one. intgrah's
   `SourceAdmissible` together with his `SingleSubstitution`, and what
@@ -593,15 +581,17 @@ uniqueness is derived from it.
 
 ### Why they are one induction
 
-They cannot be separated: the three semantic notions, plus `Pinned`, are
-one strongly connected component. Reading `X ← Y` as "the proof of `X` consumes `Y` at a
-subterm", five of the six possible edges are there.
+They cannot be separated: the four notions (`eq`, `ty`, `pin`, `dir`)
+are one strongly connected component. Reading `X ← Y` as "the proof of
+`X` consumes `Y` at a subterm", eight of the twelve possible edges are
+there.
 
-| | ← `eq` | ← `ty` | ← `pin` |
-|---|---|---|---|
-| **`eq`** | — | yes | yes |
-| **`ty`** | yes | — | yes |
-| **`pin`** | *no* | yes | — |
+| | ← `eq` | ← `ty` | ← `pin` | ← `dir` |
+|---|---|---|---|---|
+| **`eq`** | — | yes | yes | yes |
+| **`ty`** | yes | — | yes | yes |
+| **`pin`** | *no* | yes | — | *no* |
+| **`dir`** | *no* | yes | *no* | — |
 
 Every edge is at a subterm, which is what a simultaneous induction is
 for. The ones that carry the argument:
@@ -611,8 +601,17 @@ for. The ones that carry the argument:
   (`SoundTy.isTypeAt`). It is not a notion of its own: it is `TypedAt Γ A
   (.sort true) ∧ CodeAt Γ A`, and `IsTypeAt.apply` reads the pair off at a
   stage, the `⊥` witness `TypedAt` allows being no weaker because typing
-  is monotone in the type. `PinApp.of_sound` and `PinSnd.of_sound` are the
-  others.
+  is monotone in the type.
+- **`dir` ← `ty`.** A binder's bundle reads the annotation's `CodeAt`,
+  to extend the stage by a slot (§3), and `stage_app`/`stage_snd` read the
+  function's/pair's label off its `SoundTy` (`PinApp.of_sound`,
+  `PinSnd.of_sound`, intgrah's `HasFixedness` together with
+  `outputAtom_rawPi_fixed_support`): the query moves with the stage only
+  at a label that is the argument's type there.
+- **`ty` ← `dir`, `eq` ← `dir`.** Joining two approximants of a subterm,
+  which `sound_app_dom`, `sound_beta`, `Interp.inst` and the merges do,
+  takes its directedness; `sound_pair_eq` moves the codomain along the
+  first component by its `StageInv`.
 - **`ty` ← `pin`.** Every `sound_*_dom` takes the codomain's or motive's
   `Pinned`, because saturating the result means instantiating, and
   `Interp.inst` is what consumes `Pinned`.
@@ -621,12 +620,12 @@ for. The ones that carry the argument:
 - **`eq` ← both others**, at the computation rules: `sound_beta`,
   `sound_Y_unfold` and `SoundEq.inst_cod` each take some of them.
 
-So the tightest cycles are two long: `eq ↔ ty`, and — the one that pins
-`pin` into the component — `pin ↔ ty`.
+So the tightest cycles are two long: `eq ↔ ty`, `pin ↔ ty` and
+`dir ↔ ty`.
 
-The one absent edge is worth naming: **`pin` does not need `eq`**. The
-right-hand side's `pin'` is built from the *other* side's `ty`, not from
-the equation.
+**Neither `pin` nor `dir` needs `eq`**: the right-hand side's `pin'` and
+`dir'` are built from the *other* side's `ty`, moved across by
+`SoundTy.of_eq`, not from the equation.
 
 At the type formers the saturation comes from `SoundTy.of_sort` applied to
 a `TypedAt`, which is what `sound_forallE_typedAt` and friends produce.

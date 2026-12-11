@@ -237,23 +237,39 @@ theorem stage_fst {Γ : List Term} {p : Term} (ih : StageInv Γ p) : StageInv Γ
   cases H with | bot => exact .bot | fst hp hle
   exact .fst (ih hAdm hAdm₂ W hp) hle
 
-/-- The query moves by the clause's `Stable` premise. -/
-theorem stage_snd {Γ : List Term} {p : Term} (ih : StageInv Γ p) : StageInv Γ (.snd p) := by
-  intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
-  cases H with | bot => exact .bot | snd hp hlab hle hty
-  have heq := hty.move hΔ W
-  exact .snd (ih hAdm hAdm₂ W hp) (hlab.trans heq) hle (hty.stage W)
+/-- A λ-shape approximating `F` has its label definitionally equal to
+`A₀` at the stage.  In the original this is the function's Π-fixedness
+and `outputAtom_rawPi_fixed_support`; `IsDefEq.sound` gives it as
+`Interp.lam_label_ty` on `SoundTy F (Π A₀ B)`. -/
+def PinApp (Γ : List Term) (F A₀ : Term) : Prop :=
+  ∀ {{Δ : List Term}} {σ ρ} {n} {A : Term} {g : ShapeFun n}, Adm Δ Γ σ ρ →
+    Interp Δ Γ F σ ρ (Shape.T (n := n+1) (ShapeS.lam A g)) → TyEq Δ A (A₀.subst σ)
 
-/-- The query moves by the clause's `Stable` premise: the one case whose
-label equation no typing in `Γ` supplies. -/
-theorem stage_app {Γ : List Term} {F a : Term} (ihF : StageInv Γ F) (iha : StageInv Γ a) :
-    StageInv Γ (.app F a) := by
+/-- The Σ twin, for `snd`: a pair shape approximating `p` has its label
+definitionally equal to `A₀` at the stage. -/
+def PinSnd (Γ : List Term) (p A₀ : Term) : Prop :=
+  ∀ {{Δ : List Term}} {σ ρ} {n} {A a₀ : Term} {x y : Shape n}, Adm Δ Γ σ ρ →
+    Interp Δ Γ p σ ρ (Shape.T (n := n+1) (ShapeS.pair A a₀ x y)) → TyEq Δ A (A₀.subst σ)
+
+/-- The query moves with the stage at the pair's label, which is
+`fst p`'s type there (`PinSnd`). -/
+theorem stage_snd {Γ : List Term} {p A₀ : Term} (hpin : PinSnd Γ p A₀)
+    (hfst : Γ ⊢ .fst p : A₀) (ih : StageInv Γ p) : StageInv Γ (.snd p) := by
   intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
   have hΔ := hAdm.ctx
-  cases H with | bot => exact .bot | app hF hx hev hle hty
-  have heq := hty.move hΔ W
-  refine .app (ihF hAdm hAdm₂ W hF) (iha hAdm hAdm₂ W hx) ?_ hle (hty.stage W)
+  cases H with | bot => exact .bot | snd hp hlab hle
+  have heq := (hpin hAdm hp).symm.defeqDF (hfst.subst' hΔ W)
+  exact .snd (ih hAdm hAdm₂ W hp) (hlab.trans heq) hle
+
+/-- The query moves with the stage at the λ-shape's label, which is the
+argument's type there (`PinApp`). -/
+theorem stage_app {Γ : List Term} {F a A₀ : Term} (hpin : PinApp Γ F A₀) (ha : Γ ⊢ a : A₀)
+    (ihF : StageInv Γ F) (iha : StageInv Γ a) : StageInv Γ (.app F a) := by
+  intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
+  have hΔ := hAdm.ctx
+  cases H with | bot => exact .bot | app hF hx hev hle
+  have heq := (hpin hAdm hF).symm.defeqDF (ha.subst' hΔ W)
+  refine .app (ihF hAdm hAdm₂ W hF) (iha hAdm hAdm₂ W hx) ?_ hle heq.hasType.2
   exact hev.mono hΔ ⟨heq.hasType.1.isType hΔ, heq⟩ (.refl hx.wf)
 
 theorem stage_lam {Γ : List Term} {A b T : Term} (hAnn : Γ ⊢ .lam A b : T)
@@ -988,7 +1004,7 @@ theorem dir_app {Γ : List Term} {F a : Term}
   have hwy := hwy₁.join hΔ hc hwy₂
   have ⟨hly₁, hly₂⟩ := TShape.le_join hΔ hwy₁ hwy₂ hc
   refine ⟨_, hwy, ?_, hle₁.trans hΔ hly₁, hle₂.trans hΔ hly₂⟩
-  exact .app hz hx (.join hc hev₁' hev₂') (.refl hwy) (hty₁.retype hz₁.lam_dom)
+  exact .app hz hx (.join hc hev₁' hev₂') (.refl hwy) (hz₁.lam_dom.defeqDF hty₁)
 
 /-- Above a pair shape there is only a pair shape. -/
 theorem TShape.LE.pair_ub {Δ : List Term} {n} {A a : Term} {x y : Shape n}
@@ -999,14 +1015,6 @@ theorem TShape.LE.pair_ub {Δ : List Term} {n} {A a : Term} {x y : Shape n}
   obtain ⟨M, _, _, h2⟩ := h.src_succ
   cases j with | zero => cases t <;> cases h2 | succ j
   cases t with | pair A' a' x' y' => exact ⟨j, A', a', x', y', rfl⟩ | _ => cases h2
-
-/-- And its domain label is the same one. -/
-theorem TShape.LE.pair_dom {Δ : List Term} {n k} {A A' a a' : Term} {x y : Shape n}
-    {x' y' : Shape k}
-    (h : (Shape.T (n := n+1) (.pair A a x y)).LE Δ
-      (Shape.T (n := k+1) (.pair A' a' x' y'))) : TyEq Δ A A' := by
-  obtain ⟨M, _, _, h2⟩ := h.at_succ
-  exact h2.2.2.2.1
 
 /-- Directedness for `.fst`: the first component of the argument's own
 upper bound, which is a pair shape because it is above one. -/
@@ -1038,10 +1046,10 @@ theorem dir_snd {Γ : List Term} {p : Term} (h : DirAt Γ p) : DirAt Γ (.snd p)
   have hwρ : ρ.WF Δ _ := hAdm.wf
   cases h₁ with
   | bot => exact ⟨_, h₂.wf, h₂, TShape.bot_le' rfl, .refl h₂.wf⟩
-  | snd hp₁ hlab₁ hle₁ hty₁
+  | snd hp₁ hlab₁ hle₁
   cases h₂ with
   | bot =>
-    exact ⟨_, hle₁.wf, .snd hp₁ hlab₁ hle₁ hty₁, .refl hle₁.wf, TShape.bot_le' rfl⟩
+    exact ⟨_, hle₁.wf, .snd hp₁ hlab₁ hle₁, .refl hle₁.wf, TShape.bot_le' rfl⟩
   | snd hp₂ hlab₂ hle₂
   obtain ⟨z, hwz, hz, hz₁, hz₂⟩ := h hAdm hp₁ hp₂
   obtain ⟨k, A', a', x', y', rfl⟩ := hz₁.pair_ub
@@ -1049,8 +1057,7 @@ theorem dir_snd {Γ : List Term} {p : Term} (h : DirAt Γ p) : DirAt Γ (.snd p)
   obtain ⟨_, _, _, hy₂⟩ := hz₂.pair_decomp hΔ
   have hwy : TShape.WF Δ (Shape.T y') := TShape.WF.T.2 hwz.2.2.2.2
   refine ⟨y'.T, hwy, ?_, hle₁.trans hΔ hy₁, hle₂.trans hΔ hy₂⟩
-  refine .snd hz ?_ (.refl hwy) (hty₁.retype hz₁.pair_dom)
-  exact hA₁.defeqDF (ha₁.symm.trans hlab₁)
+  exact .snd hz (hA₁.defeqDF (ha₁.symm.trans hlab₁)) (.refl hwy)
 
 /-- The canonical `id`-shape at a stage, and its well-formedness. -/
 theorem Shape.WF.id_of {Γ Δ : List Term} {σ} {A a b : Term} {u : Bool} {r : Bool}

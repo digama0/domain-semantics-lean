@@ -1175,16 +1175,6 @@ theorem Ctx.SubstEq.comp {Ξ Θ : List Term} {υ : Subst} (hΞ : ⊢ Ξ)
   have h := hhead.subst hΞ V
   rwa [subst_subst] at h
 
-/-- Composition with *both* substitutions varying, which `comp` does not
-cover: there the outer one is fixed. -/
-theorem Ctx.SubstEq.comp' {Ξ Θ : List Term} {υ υ' : Subst} (hΞ : ⊢ Ξ)
-    (V : SubstEq Ξ υ υ' Θ) {Δ : List Term} {σ σ' : Subst} (W : SubstEq Θ σ σ' Δ) :
-    Ctx.SubstEq Ξ (σ.comp υ) (σ'.comp υ') Δ := by
-  induction W with | nil => exact .nil | cons _ hA hhead ih
-  refine .cons ih hA ?_
-  have h := hhead.subst' hΞ V
-  rwa [subst_subst] at h
-
 /-- **Restriction along a context lift**: a stage for the larger context
 restricts to one for the smaller, by re-indexing.  The smaller context's own
 well-formedness is what supplies the annotations' sort derivations, which do
@@ -1201,39 +1191,6 @@ theorem Ctx.SubstEq.lift_l {Δ : List Term} {l : Lift} {Γ Γ' : List Term}
   refine .cons (ih hΓ₀ W') hA ?_
   show _ ⊢ _ ≡ _ : A.subst (σ.tail.lift_l l)
   exact subst_lift' (e := A) (ρ := l) (σ := σ.tail) ▸ hhead
-
-/-- **Extension along a context lift**, the direction `lift_l` does not give:
-a stage for the smaller context extends to one for the larger, by keeping the
-larger stage on the entries the lift drops.  Those entries' equations are
-reflexivity, which is why the extension needs the larger stage to be a stage
-at all. -/
-theorem Ctx.SubstEq.extend {Δ : List Term} {l : Lift} {Γ Γ' : List Term}
-    (WΓ : Lift' l Γ Γ') {σ σ₂ : Subst} (Wd : SubstEq Δ σ σ Γ')
-    (W : SubstEq Δ (σ.lift_l l) σ₂ Γ) :
-    ∃ σ₂', SubstEq Δ σ σ₂' Γ' ∧ σ₂'.lift_l l = σ₂ := by
-  induction WΓ generalizing σ σ₂ with
-  | refl => exact ⟨σ₂, W, rfl⟩
-  | skip _ ih =>
-    cases Wd with | cons Wd' hA hhead
-    obtain ⟨σ₂', W', rfl⟩ := ih Wd' W
-    exact ⟨σ₂'.cons σ.head, .cons W' hA hhead, rfl⟩
-  | @cons l Γ₀ Γ₀' A _ ih
-  cases Wd with | cons Wd' hA'
-  cases W with | cons W' hA hhead
-  obtain ⟨σ₂', W'', hσ⟩ := ih Wd' W'
-  refine ⟨σ₂'.cons σ₂.head, .cons W'' hA' ?_, ?_⟩
-  · show _ ⊢ _ ≡ _ : (A.lift' l).subst σ.tail
-    exact (subst_lift' (e := A) (ρ := l) (σ := σ.tail)).symm ▸ hhead
-  · funext i; cases i with | zero => rfl | succ i => exact congrFun hσ i
-
-/-- Transitivity: the middle stage's annotations are the left one's up to
-the equation the two share. -/
-theorem Ctx.SubstEq.trans {Δ : List Term} (hΔ : ⊢ Δ) {Γ : List Term} {σ₁ σ₂ σ₃ : Subst}
-    (W₁ : Ctx.SubstEq Δ σ₁ σ₂ Γ) (W₂ : Ctx.SubstEq Δ σ₂ σ₃ Γ) : Ctx.SubstEq Δ σ₁ σ₃ Γ := by
-  induction W₁ generalizing σ₃ with | nil => exact .nil | @cons _ _ _ A _ W₁' hA hhead ih
-  cases W₂ with | cons W₂' _ hhead₂
-  refine .cons (ih W₂') hA (hhead.trans ?_)
-  exact (hA.subst' hΔ W₁').symm.defeqDF hhead₂
 
 theorem Ctx.SubstEq.symm {Δ : List Term} (hΔ : ⊢ Δ) {Γ : List Term} {σ σ' : Subst}
     (W : Ctx.SubstEq Δ σ σ' Γ) : Ctx.SubstEq Δ σ' σ Γ := by

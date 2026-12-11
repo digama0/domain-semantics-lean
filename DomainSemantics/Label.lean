@@ -12,12 +12,7 @@ These are *plain* definitional equality: there is no syntactic-equality
 escape clause, so they are symmetric and transitive but **not reflexive**
 on arbitrary terms. Reflexivity holds exactly on well-typed labels, which
 is why the order on shapes is reflexive only on well-formed shapes
-(`Shape.WF`), and why every reflexivity lemma downstream takes a context.
-
-Last comes `Stable`, what an `app` or `snd` clause carries in place of
-"the argument has type `A₀` in `Γ`, and the label is `A₀` at the stage".
-It is the weaker of the two, and the one that survives a move to a
-smaller context. -/
+(`Shape.WF`), and why every reflexivity lemma downstream takes a context. -/
 
 namespace DomainSemantics
 
@@ -141,69 +136,3 @@ theorem trans : IdLabelEq Δ A a b A' a' b' → IdLabelEq Δ A' a' b' A'' a'' b'
     ⟨⟨u, h1.trans' h4⟩, h2.trans (h1.symm.defeqDF h5), h3.trans (h1.symm.defeqDF h6)⟩
 
 end IdLabelEq
-
-/-- **A query term is stable at a label.**  Reading the term at the stage
-along any substitution equal to `σ` gives terms equal *at the label*.
-
-This is what an `app` or `snd` clause carries in place of "the argument has
-type `A₀` in `Γ`, and the label is `A₀` at the stage".  The two are
-interderivable where the argument's typing is at hand (`Stable.of_typed`),
-but only this one survives a move to a *smaller* context: strengthening a
-typing out of `Γ'` is not available in this syntax, while the stages a
-smaller context admits extend to ones the larger context admits
-(`Ctx.SubstEq.extend`).  The stage `Δ` itself never moves. -/
-def Stable (Δ Γ : List Term) (σ : Subst) (a A : Term) : Prop :=
-  ∀ ⦃σ₂⦄, ⊢ Δ → Ctx.SubstEq Δ σ σ₂ Γ → Δ ⊢ a.subst σ ≡ a.subst σ₂ : A
-
-namespace Stable
-
-/-- The usual way to get one: the term is typed in `Γ`, and the label is
-that type at the stage. -/
-theorem of_typed (ha : Γ ⊢ a : A₀) (hTy : TyEq Δ A (A₀.subst σ)) :
-    Stable Δ Γ σ a A := fun _ hΔ W => hTy.symm.defeqDF (ha.subst' hΔ W)
-
-/-- What the clauses use it for: the query term moves with the stage. -/
-theorem move (hΔ : ⊢ Δ) (H : Stable Δ Γ σ a A) (W : Ctx.SubstEq Δ σ σ₂ Γ) :
-    Δ ⊢ a.subst σ ≡ a.subst σ₂ : A := H hΔ W
-
-/-- The label moves by a `TyEq`. -/
-theorem retype (hTy : TyEq Δ A A') (H : Stable Δ Γ σ a A) : Stable Δ Γ σ a A' :=
-  fun _ hΔ W => hTy.defeqDF (H hΔ W)
-
-/-- To a definitionally equal context. -/
-theorem ctx (W₀ : Ctx.SubstEq Γ' .id .id Γ) (H : Stable Δ Γ σ a A) :
-    Stable Δ Γ' σ a A := by
-  intro σ₂ hΔ W
-  have hW := W.comp' hΔ W₀
-  rw [Subst.id_comp, Subst.id_comp] at hW
-  exact H hΔ hW
-
-/-- Along an equal substitution. -/
-theorem stage (W₀ : Ctx.SubstEq Δ σ σ₂ Γ) (H : Stable Δ Γ σ a A) :
-    Stable Δ Γ σ₂ a A := fun _ hΔ W => (H hΔ W₀).symm.trans (H hΔ (W₀.trans hΔ W))
-
-/-- Into a larger context, the term lifted along it. -/
-theorem weak' (hΓ : ⊢ Γ) (WΓ : Ctx.Lift' l Γ Γ')
-    (H : Stable Δ Γ (σ'.lift_l l) a A) : Stable Δ Γ' σ' (a.lift' l) A := by
-  intro σ₂ hΔ W
-  simp only [subst_lift']
-  exact H hΔ (W.lift_l WΓ hΓ)
-
-/-- And back down, which is the point: the label is a statement about the
-ambient context, and the stages the smaller context admits are the larger
-one's, restricted. -/
-theorem unweak (WΓ : Ctx.Lift' l Γ Γ') (hd : Ctx.SubstEq Δ σ' σ' Γ')
-    (H : Stable Δ Γ' σ' (a.lift' l) A) : Stable Δ Γ (σ'.lift_l l) a A := by
-  intro σ₂ hΔ W
-  obtain ⟨σ₂', W', rfl⟩ := hd.extend WΓ W
-  have h := H hΔ W'
-  rwa [subst_lift', subst_lift'] at h
-
-/-- Under a substitution of the term's own context. -/
-theorem substTerm (Wθ : Ctx.SubstEq Γ' θ θ Γ) (H : Stable Δ Γ (θ.comp σ) a A) :
-    Stable Δ Γ' σ (a.subst θ) A := by
-  intro σ₂ hΔ W
-  simp only [subst_subst]
-  exact H hΔ (W.comp' hΔ Wθ)
-
-end Stable
