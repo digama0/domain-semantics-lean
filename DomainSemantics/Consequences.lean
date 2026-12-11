@@ -987,5 +987,5 @@ theorem not_UIP
   -- has a `refl` shape; soundness would make them the same
   have hw : (Shape.T (n := 1) .refl).WF Γ := TShape.WF.T.2 trivial
   have hr : Interp Γ Γ (.refl true .type) .id .nil (Shape.T (n := 1) .refl) := .refl (.refl hw)
-  have h := ((uip.sound hΓ).eq (.bot hΓ (.id hΓ))).2 hr
+  have h := ((uip.sound hΓ).eq.diag (.bot hΓ (.id hΓ))).2 hr
   cases TShape.le_bot hΓ rfl h.bvar_le

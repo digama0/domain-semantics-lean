@@ -190,268 +190,31 @@ theorem Adm.cons_nat {Δ Γ : List Term} {M t : Term} {σ ρ} {x : TShape}
   refine .cons hAdm (.cons hAdm.stage .nat ht) hAdm.stage.wf .nat' ⟨.base id hnum.hasType ?_, .refl .nat⟩
   exact Shape.WF.numeral_mem hnum hnum.hasType.wf.1
 
-/-! ## Stage invariance, former by former
+/-! ## Stage invariance of the leaves
 
-Each former's case of the old `Interp.stage`, now a closure lemma: the
-subterms' stage invariance (from their bundles) gives the former's.  The
-typing of the term is only inverted for its annotations' typings, which
-move its labels. -/
-
-theorem stage_of_bot {Γ : List Term} {t : Term}
-    (h : ∀ {Δ Γ' σ ρ m}, Interp Δ Γ' t σ ρ m → m.2 = .bot) : StageInv Γ t :=
-  fun _ _ _ _ _ _ _ _ hm => .of_bot (h hm)
+A term with subterms gets its stage invariance from its `SoundEq`
+(`SoundEq.stage`), which moves the subterms across the two stages.  The
+leaves have none, so theirs is read off the clause directly. -/
 
 theorem stage_bvar {Γ : List Term} {i : Nat} : StageInv Γ (.bvar i) := by
   intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
   cases H with | bot => exact .bot | bvar hlk hle => exact .bvar hlk hle
 
 theorem stage_sort {Γ : List Term} {u} : StageInv Γ (.sort u) := by
   intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
   cases H with | bot => exact .bot | sort hle => exact .sort hle
 
 theorem stage_unit {Γ : List Term} {r} : StageInv Γ (.unit r) := by
   intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
   cases H with | bot => exact .bot | unit hle => exact .unit hle
 
 theorem stage_nat {Γ : List Term} : StageInv Γ .nat := by
   intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
   cases H with | bot => exact .bot | nat hle => exact .nat hle
 
 theorem stage_zero {Γ : List Term} : StageInv Γ .zero := by
   intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
   cases H with | bot => exact .bot | zero hle => exact .zero hle
-
-theorem stage_refl {Γ : List Term} {r a} : StageInv Γ (.refl r a) := by
-  intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
-  cases H with | bot => exact .bot | refl hle => exact .refl hle
-
-theorem stage_succ {Γ : List Term} {N : Term} (ih : StageInv Γ N) : StageInv Γ (.succ N) := by
-  intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
-  cases H with | bot => exact .bot | succ hv hle
-  exact .succ (ih hAdm hAdm₂ W hv) hle
-
-theorem stage_fst {Γ : List Term} {p : Term} (ih : StageInv Γ p) : StageInv Γ (.fst p) := by
-  intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
-  cases H with | bot => exact .bot | fst hp hle
-  exact .fst (ih hAdm hAdm₂ W hp) hle
-
-/-- A λ-shape approximating `F` has its label definitionally equal to
-`A₀` at the stage.  In the original this is the function's Π-fixedness
-and `outputAtom_rawPi_fixed_support`; `IsDefEq.sound` gives it as
-`Interp.lam_label_ty` on `SoundTy F (Π A₀ B)`. -/
-def PinApp (Γ : List Term) (F A₀ : Term) : Prop :=
-  ∀ {{Δ : List Term}} {σ ρ} {n} {A : Term} {g : ShapeFun n}, Adm Δ Γ σ ρ →
-    Interp Δ Γ F σ ρ (Shape.T (n := n+1) (ShapeS.lam A g)) → TyEq Δ A (A₀.subst σ)
-
-/-- The Σ twin, for `snd`: a pair shape approximating `p` has its label
-definitionally equal to `A₀` at the stage. -/
-def PinSnd (Γ : List Term) (p A₀ : Term) : Prop :=
-  ∀ {{Δ : List Term}} {σ ρ} {n} {A a₀ : Term} {x y : Shape n}, Adm Δ Γ σ ρ →
-    Interp Δ Γ p σ ρ (Shape.T (n := n+1) (ShapeS.pair A a₀ x y)) → TyEq Δ A (A₀.subst σ)
-
-/-- The query moves with the stage at the pair's label, which is
-`fst p`'s type there (`PinSnd`). -/
-theorem stage_snd {Γ : List Term} {p A₀ : Term} (hpin : PinSnd Γ p A₀)
-    (hfst : Γ ⊢ .fst p : A₀) (ih : StageInv Γ p) : StageInv Γ (.snd p) := by
-  intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
-  cases H with | bot => exact .bot | snd hp hlab hle
-  have heq := (hpin hAdm hp).symm.defeqDF (hfst.subst' hΔ W)
-  exact .snd (ih hAdm hAdm₂ W hp) (hlab.trans heq) hle
-
-/-- The query moves with the stage at the λ-shape's label, which is the
-argument's type there (`PinApp`). -/
-theorem stage_app {Γ : List Term} {F a A₀ : Term} (hpin : PinApp Γ F A₀) (ha : Γ ⊢ a : A₀)
-    (ihF : StageInv Γ F) (iha : StageInv Γ a) : StageInv Γ (.app F a) := by
-  intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
-  cases H with | bot => exact .bot | app hF hx hev hle
-  have heq := (hpin hAdm hF).symm.defeqDF (ha.subst' hΔ W)
-  refine .app (ihF hAdm hAdm₂ W hF) (iha hAdm hAdm₂ W hx) ?_ hle heq.hasType.2
-  exact hev.mono hΔ ⟨heq.hasType.1.isType hΔ, heq⟩ (.refl hx.wf)
-
-theorem stage_lam {Γ : List Term} {A b T : Term} (hAnn : Γ ⊢ .lam A b : T)
-    (ihA : StageInv Γ A) (ihb : StageInv (A :: Γ) b) : StageInv Γ (.lam A b) := by
-  intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
-  obtain ⟨⟨u, hA⟩, _⟩ := hAnn.lam_regular (.inl rfl)
-  have hAσ : TyEq Δ (A.subst σ) (A.subst σ₂) := ⟨u, hA.subst' hΔ W⟩
-  cases H with | bot => exact .bot | @lam _ _ _ _ _ _ _ _ _ hAint hdty hc hwf hNV hbody hle _
-  refine .lam (ihA hAdm hAdm₂ W hAint) hdty (hc.conv hAσ.symm) ⟨hwf.1, hwf.2.1, hwf.2.2.1.retype hAσ, hAσ.refl_r⟩ hNV
-    (fun e he => ?_) ?_ ⟨u, hA⟩
-  · have hwe := hwf.2.2.1.1 e he
-    have W' : Ctx.SubstEq Δ (σ.cons e.tm) (σ₂.cons e.tm) (A :: Γ) := .cons W hA hwe.2.1
-    have hsl := (⟨hNV e he, hc⟩ : TShape.Slot ..)
-    exact ihb (hAdm.cons_slot hA hwe.2.1 hAint hsl)
-      (hAdm₂.cons_slot₂ hA W ihA hAdm hwe.2.1 hAint hsl) W' (hbody e he)
-  exact hle.trans hΔ (TShape.LE.T.2 ⟨.refl hwf.2.2.1, hwf.1, hwf.2.1, hAσ, hwf.2.2.2⟩)
-
-theorem stage_forallE {Γ : List Term} {A B T : Term} (hAnn : Γ ⊢ .forallE A B : T)
-    (ihA : StageInv Γ A) (ihB : StageInv (A :: Γ) B) : StageInv Γ (.forallE A B) := by
-  intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
-  obtain ⟨⟨u, hA⟩, v, hB⟩ := hAnn.forallE_regular (.inl rfl)
-  have hAσ : Δ ⊢ A.subst σ ≡ A.subst σ₂ : .sort u := hA.subst' hΔ W
-  have hBσ : A.subst σ :: Δ ⊢ B.subst σ.lift ≡ B.subst σ₂.lift : .sort v :=
-    hB.subst' (Γ₀ := A.subst σ :: Δ) ⟨hΔ, _, hAσ.hasType.1⟩ (W.lift hA hAσ.hasType.1)
-  cases H with | bot => exact .bot | forallE hAint hdty hwf hNV hbody hle
-  refine .forallE (ihA hAdm hAdm₂ W hAint) hdty ?_ hNV (fun e he => ?_) ?_ ⟨u, hA⟩ ⟨v, hB⟩
-  · refine ⟨⟨u, hAσ.hasType.2⟩, ⟨v, (hAσ.defeqDF_l hΔ hBσ).hasType.2⟩, ?_, ?_, trivial⟩
-    · exact hwf.2.2.1.conv ⟨u, hAσ.symm⟩
-    refine (hwf.2.2.2.1.forget.retype ⟨u, hAσ⟩).name fun e he => ?_
-    refine (hwf.2.2.2.1.canon e he).conv ⟨v, ?_⟩
-    exact hAσ.hasType.2.instDF hΔ .sort (hAσ.defeqDF_l hΔ hBσ).symm
-      (hAσ.defeqDF (hwf.2.2.2.1.1 e he).2.1)
-  · have hwe := hwf.2.2.2.1.1 e he
-    have W' : Ctx.SubstEq Δ (σ.cons e.tm) (σ₂.cons e.tm) (A :: Γ) := .cons W hA hwe.2.1
-    have hsl := (⟨hNV e he, hwf.2.2.1⟩ : TShape.Slot ..)
-    exact ihB (hAdm.cons_slot hA hwe.2.1 hAint hsl)
-      (hAdm₂.cons_slot₂ hA W ihA hAdm hwe.2.1 hAint hsl) W' (hbody e he)
-  exact hle.trans hΔ (TShape.LE.T.2 ⟨⟨⟨u, hAσ⟩, v, hBσ⟩, .refl hwf.2.2.1.forget,
-    .refl hwf.2.2.2.1.forget, hwf.2.2.1, hwf.2.2.2.1.canon⟩)
-
-theorem stage_sigma {Γ : List Term} {A B T : Term} (hAnn : Γ ⊢ .sigma A B : T)
-    (ihA : StageInv Γ A) (ihB : StageInv (A :: Γ) B) : StageInv Γ (.sigma A B) := by
-  intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
-  obtain ⟨⟨u, hA⟩, v, hB⟩ := hAnn.sigma_regular (.inl rfl)
-  have hAσ : Δ ⊢ A.subst σ ≡ A.subst σ₂ : .sort u := hA.subst' hΔ W
-  have hBσ : A.subst σ :: Δ ⊢ B.subst σ.lift ≡ B.subst σ₂.lift : .sort v :=
-    hB.subst' (Γ₀ := A.subst σ :: Δ) ⟨hΔ, _, hAσ.hasType.1⟩ (W.lift hA hAσ.hasType.1)
-  cases H with | bot => exact .bot | sigma hAint hdty hwf hNV hbody hle
-  refine .sigma (ihA hAdm hAdm₂ W hAint) hdty ?_ hNV (fun e he => ?_) ?_ ⟨u, hA⟩ ⟨v, hB⟩
-  · refine ⟨⟨u, hAσ.hasType.2⟩, ⟨v, (hAσ.defeqDF_l hΔ hBσ).hasType.2⟩, ?_, ?_, trivial⟩
-    · exact hwf.2.2.1.conv ⟨u, hAσ.symm⟩
-    refine (hwf.2.2.2.1.forget.retype ⟨u, hAσ⟩).name fun e he => ?_
-    refine (hwf.2.2.2.1.canon e he).conv ⟨v, ?_⟩
-    exact hAσ.hasType.2.instDF hΔ .sort (hAσ.defeqDF_l hΔ hBσ).symm
-      (hAσ.defeqDF (hwf.2.2.2.1.1 e he).2.1)
-  · have hwe := hwf.2.2.2.1.1 e he
-    have W' : Ctx.SubstEq Δ (σ.cons e.tm) (σ₂.cons e.tm) (A :: Γ) := .cons W hA hwe.2.1
-    have hsl := (⟨hNV e he, hwf.2.2.1⟩ : TShape.Slot ..)
-    exact ihB (hAdm.cons_slot hA hwe.2.1 hAint hsl)
-      (hAdm₂.cons_slot₂ hA W ihA hAdm hwe.2.1 hAint hsl) W' (hbody e he)
-  exact hle.trans hΔ (TShape.LE.T.2 ⟨⟨⟨u, hAσ⟩, v, hBσ⟩, .refl hwf.2.2.1.forget,
-    .refl hwf.2.2.2.1.forget, hwf.2.2.1, hwf.2.2.2.1.canon⟩)
-
-theorem stage_pair {Γ : List Term} {A B a b T : Term} (hAnn : Γ ⊢ .pair A B a b : T)
-    (ihA : StageInv Γ A) (ihB : StageInv (A :: Γ) B) (iha : StageInv Γ a)
-    (ihb : StageInv Γ b) : StageInv Γ (.pair A B a b) := by
-  intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
-  obtain ⟨⟨u, hA⟩, _, hat, _⟩ := hAnn.pair_regular (.inl rfl)
-  have hAσ : TyEq Δ (A.subst σ) (A.subst σ₂) := ⟨u, hA.subst' hΔ W⟩
-  have haσ : Δ ⊢ a.subst σ ≡ a.subst σ₂ : A.subst σ := hat.subst' hΔ W
-  cases H with
-  | bot => exact .bot
-  | @pair _ _ _ _ _ _ _ _ _ _ _ _ _ hainp hbout hAint hdty hslot hwf hcode hcty hle
-  have hwf' := show Shape.WF (n := _+1) Δ (.pair (A.subst σ₂) (a.subst σ₂) ..) from
-    ⟨hwf.1, hAσ.defeqDF (haσ.symm.trans haσ), hAσ.refl_r, hwf.2.2.2.1, hwf.2.2.2.2⟩
-  have hle'₀ := show Shape.LE (n := _+1) Δ (.pair (A.subst σ) (a.subst σ) ..)
-      (.pair (A.subst σ₂) (a.subst σ₂) ..) from
-    ⟨.refl hwf.2.2.2.1, .refl hwf.2.2.2.2, hwf.1, hAσ, haσ⟩
-  have W' : Ctx.SubstEq Δ (σ.cons (a.subst σ)) (σ₂.cons (a.subst σ₂)) (A :: Γ) :=
-    .cons W hA haσ
-  exact .pair (iha hAdm hAdm₂ W hainp) (ihb hAdm hAdm₂ W hbout) (ihA hAdm hAdm₂ W hAint) hdty
-    ((hslot.defeq hΔ haσ).conv hAσ.symm) hwf'
-    (ihB (hAdm.cons_slot hA (hat.subst hΔ hAdm.stage) hAint hslot)
-      (hAdm₂.cons_slot₂ hA W ihA hAdm haσ hAint hslot) W' hcode) hcty
-    (hle.trans hΔ (TShape.LE.T.2 hle'₀)) ⟨u, hA⟩ hat
-
-theorem stage_natCase {Γ : List Term} {C M a b T : Term} (hAnn : Γ ⊢ .natCase C M a b : T)
-    (ihM : StageInv Γ M) (iha : StageInv Γ a) (ihb : StageInv (.nat :: Γ) b) :
-    StageInv Γ (.natCase C M a b) := by
-  intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
-  obtain ⟨hMt, _⟩ := hAnn.natCase_regular (.inl rfl)
-  have hMσ : Δ ⊢ M.subst σ ≡ M.subst σ₂ : .nat := hMt.subst' hΔ W
-  cases H with
-  | bot => exact .bot
-  | natCase_zero hM hz ha =>
-    exact .natCase_zero (ihM hAdm hAdm₂ W hM) (hMσ.symm.trans hz) (iha hAdm hAdm₂ W ha) hMt
-  | @natCase_succ _ _ _ _ _ _ _ _ _ v _ hM heq hsl hbody
-  refine .natCase_succ (ihM hAdm hAdm₂ W hM) (hMσ.symm.trans heq) hsl ?_ hMt
-  have W' : Ctx.SubstEq Δ (σ.cons _) (σ₂.cons _) (.nat :: Γ) :=
-    .cons W .nat (heq.succ_regular (.inr rfl))
-  have ht := heq.succ_regular (.inr rfl)
-  exact ihb (hAdm.cons_pred ht hsl) (hAdm₂.cons_pred ht hsl) W' hbody
-
-/-- The tower is not structural in the term, so this one runs on the
-derivation: each level's self-premise is the level below. -/
-theorem stage_Y {Γ : List Term} {A b T : Term} (hAnn : Γ ⊢ .Y A b : T)
-    (ihA : StageInv Γ A) (ihb : StageInv (A :: Γ) b) : StageInv Γ (.Y A b) := by
-  intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
-  obtain ⟨⟨u, hA⟩, hYt, _⟩ := hAnn.Y_regular (.inl rfl)
-  suffices key : ∀ {Γ₂ t' σ' ρ' m}, Interp Δ Γ₂ t' σ' ρ' m → ∀ {σ₃}, t' = .Y A b → Γ₂ = Γ →
-      Adm Δ Γ₂ σ' ρ' → Adm Δ Γ₂ σ₃ ρ' → Ctx.SubstEq Δ σ' σ₃ Γ₂ →
-      Interp Δ Γ₂ (.Y A b) σ₃ ρ' m from
-    key H rfl rfl hAdm hAdm₂ W
-  intro Γ₂ t' σ' ρ' m H σ₃ ht' hΓ₂ hA₁ hA₂ W₂
-  induction H generalizing σ₃ with
-  | bot => exact .bot
-  | @Y Γ₂ σ' ρ' m A₂ b₂ x d hx hAd hdty hslot hbody _ _ ihx => ?_
-  | _ => simp at ht'
-  cases ht'; subst hΓ₂
-  have hYσ : Δ ⊢ (Term.Y A b).subst σ' ≡ (Term.Y A b).subst σ₃ : A.subst σ' :=
-    hYt.subst' hΔ W₂
-  have W' : Ctx.SubstEq Δ (σ'.cons ((Term.Y A b).subst σ'))
-      (σ₃.cons ((Term.Y A b).subst σ₃)) (A :: Γ₂) := .cons W₂ hA hYσ
-  refine .Y (ihx rfl rfl hA₁ hA₂ W₂) (ihA hA₁ hA₂ W₂ hAd) hdty ?_
-    (ihb (hA₁.cons_slot hA hYσ.hasType.1 hAd hslot) (hA₂.cons_slot₂ hA W₂ ihA hA₁ hYσ hAd hslot)
-      W' hbody) ⟨u, hA⟩ hYt
-  exact (hslot.defeq hΔ hYσ).conv (.symm ⟨u, hA.subst' hΔ W₂⟩)
-
-theorem stage_id {Γ : List Term} {r u : Bool} {A a b : Term} (hA : Γ ⊢ A : .sort u)
-    (hat : Γ ⊢ a : A) (hbt : Γ ⊢ b : A) : StageInv Γ (.id r A a b) := by
-  intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
-  cases H with | bot => exact .bot | id hle
-  refine .id (hle.trans hΔ (TShape.LE.T.2 ?_)) ⟨u, hA⟩ hat hbt
-  exact ⟨rfl, ⟨u, hA.subst' hΔ W⟩, hat.subst' hΔ W, hbt.subst' hΔ W⟩
-
-theorem stage_tr {Γ : List Term} {r : Bool} {A a b C X Hp T : Term} (hAnn : Γ ⊢ .tr r A a b C X Hp : T)
-    (ihA : StageInv Γ A) (iha : StageInv Γ a) (ihb : StageInv Γ b)
-    (ihC : StageInv (A :: Γ) C) (ihX : StageInv Γ X) : StageInv Γ (.tr r A a b C X Hp) := by
-  intro Δ σ σ₂ ρ hAdm hAdm₂ W m H
-  have hΔ := hAdm.ctx
-  obtain ⟨⟨u, hA⟩, hat, hbt, hht, ⟨a₀, C₀, v₀, hx₀, ha₀, hC₀⟩, _⟩ := hAnn.tr_regular (.inl rfl)
-  have hbσ : Δ ⊢ b.subst σ ≡ b.subst σ₂ : A.subst σ := hbt.subst' hΔ W
-  have haσ : Δ ⊢ a.subst σ ≡ a.subst σ₂ : A.subst σ := hat.subst' hΔ W
-  have WC : Ctx.SubstEq Δ (σ.cons (b.subst σ)) (σ₂.cons (b.subst σ₂)) (A :: Γ) :=
-    .cons W hA hbσ
-  cases H with | bot => exact .bot | tr hle hX ha hb hAint hslotv hC hcb hslotc hH heq
-  have hAσ : Δ ⊢ A.subst σ ≡ A.subst σ₂ : .sort u := hA.subst' hΔ W
-  refine .tr hle (ihX hAdm hAdm₂ W hX) (iha hAdm hAdm₂ W ha) (ihb hAdm hAdm₂ W hb) (ihA hAdm hAdm₂ W hAint) ?_
-    (ihC (hAdm.cons_slot hA (hbt.subst hΔ hAdm.stage) hAint hslotv)
-      (hAdm₂.cons_slot₂ hA W ihA hAdm hbσ hAint hslotv) WC hC) hcb ?_ (fun hr => ?_) ?_ ⟨u, hA⟩ hat hbt
-  · exact (hslotv.defeq hΔ hbσ).conv (.symm ⟨u, hAσ⟩)
-  · -- the two halves move along *different* equations here, so this one
-    -- slot is rebuilt rather than transported
-    refine ⟨?_, (hslotc.conv ⟨v₀, (hC₀.hasType.2.subst' hΔ WC).symm⟩).2⟩
-    exact ((hslotc.conv (.tr_motive hΔ W.left hA ha₀ hC₀ heq)).defeq hΔ (hx₀.subst' hΔ W)).1
-  · -- the proof's equation moves with the stage, retyped at the new one
-    have hHσ := hht.subst' hΔ W
-    have hId : Δ ⊢ .id true (A.subst σ) (a.subst σ) (b.subst σ) ≡
-        .id true (A.subst σ₂) (a.subst σ₂) (b.subst σ₂) : .sort true :=
-      .idDF hAσ haσ hbσ
-    have hrefl : Δ ⊢ .refl true (a.subst σ) ≡ .refl true (a.subst σ₂) :
-        .id true (A.subst σ) (a.subst σ) (b.subst σ) := by
-      have hA1 := hAσ.hasType.1; have ha1 := haσ.hasType.1
-      exact (IsDefEq.idDF hA1 ha1 heq).defeqDF
-        (.reflDF hA1 haσ (IsDefEq.idDF (r := true) hA1 ha1 ha1))
-    cases hr
-    exact hId.defeqDF ((hHσ.symm.trans (hH rfl)).trans hrefl)
-  have h1 : Δ ⊢ a.subst σ₂ ≡ b.subst σ₂ : A.subst σ := (haσ.symm.trans heq).trans hbσ
-  exact (hA.subst' hΔ W).defeqDF h1
 
 /-- **The graph combinator.**  Two graphs whose entries are approximants of
 one body family `u ↦ ⟦t⟧(σ.cons u)` are coherent with each other, lifted to

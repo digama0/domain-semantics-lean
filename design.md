@@ -401,10 +401,12 @@ equal stages. Two approximants of `t`, one at each of two admissible
 substitutions related by `Ctx.SubstEq`, have a common upper bound that is
 an approximant at both. At one substitution this is directedness
 (`DirAt`), intgrah's `HasIdeality`; with `⊥` as one of the two it is stage
-invariance (`StageInv`), which his quotient gives for free. He proves
-directedness inside the main induction because his `app` case needs the
-function's fixedness. Ours is inside it too, as the `dir` field of `Sound`
-(§5), so it runs under `Adm`, at the stages the induction hypotheses
+invariance (`StageInv`), which his quotient gives for free. It is the
+two together (`SoundDir.mk`), and a binder's join needs it of the body.
+He proves directedness inside the main induction because his `app` case
+needs the function's fixedness. Ours is inside it too: `DirAt` is the
+`dir` field of `Sound` and `StageInv` the diagonal of its `eq` field
+(§5), so both run under `Adm`, at the stages the induction hypotheses
 speak about.
 
 Running under `Adm` means a recursive call under a binder is at a stage
@@ -417,14 +419,14 @@ scrutinee's `TypedAt` (`TypedAt.pred_slot`, `Adm.cons_pred`).
 
 `Directed.lean` holds the cases: one directedness lemma per typing rule
 (`sound_forallE_dir`, `dir_pair`, `dir_app` and so on, each the whole of
-its rule's argument, the upper bound's construction included), one
-stage-invariance lemma per former (`stage_lam` and so on), the binder
+its rule's argument, the upper bound's construction included), the
+leaves' stage invariance (`stage_bvar` and so on), the binder
 combinators `graph_cross` and `graph_lookup`, and the order-inversion
 lemmas (`TShape.LE.lam_ub` and friends) that read a head back off a
 bound. It needs none of `Interp`'s substitution or merging machinery,
 only the interpretation, its order lemmas and `Interp.lift`, so it
-imports `Interp` and nothing else. `IsDefEq.sound` assembles each rule's
-bundle from these and the premises' bundles with `SoundDir.mk`.
+imports `Interp` and nothing else. `IsDefEq.sound` supplies the premises'
+bundles as `Sound.bundle`.
 
 A lemma that joins approximants of a subterm takes that subterm's
 directedness as a premise, which the induction hypothesis supplies:
@@ -529,9 +531,9 @@ rule:
 
 | field | meaning | intgrah |
 |---|---|---|
-| `eq : SoundEq Γ t t'` | the two sides have the same approximants at every admissible stage | `HasEquality` |
+| `eq : SoundEq Γ t t'` | the two sides have the same approximants across two definitionally equal admissible stages | `HasEquality`, read as his `Agrees` |
 | `ty : SoundTy Γ t A` | **semantic typing**: every approximant sits below one that is a `Slot` at an approximant of `A` | `HasFixedness` read through "ideal = set of approximants", with the names added |
-| `dir` | the left side is directed across definitionally equal admissible stages (§3) | `HasIdeality`, plus the quotient's stage invariance |
+| `dir : DirAt Γ t` | the left side is directed at every admissible stage (§3) | `HasIdeality` |
 
 Three fields and nothing syntactic: the record says only
 what the model adds. `SoundTy` is the *saturating* form and the only
@@ -564,6 +566,17 @@ witness typed at the joined motive. Every such point reaches the subject
 join `TShape.Named.join` (§2) directly, so the property of a *type* that
 would package them has no consumer and is not stated.
 
+`eq` across two stages is what makes `dir` one-stage: at `t' = t` it is
+stage invariance (`SoundEq.stage`, `StageInv`), the quotient's gift in
+intgrah's model, and a binder's directedness takes its body's
+`SoundDir` bundle (`Sound.bundle`), which is `DirAt` with that. So each
+congruence moves its labels once, from `A[σ]` to `A'[σ₂]`, and there is
+no separate stage-invariance lemma per former; only the leaves
+(`stage_bvar`, `stage_sort` and so on) have one, as the `SoundEq.refl` of
+a term with no subterms. A computation rule proves `SoundEq` at one stage
+(`SoundEqAt`, its diagonal) and widens it by its padded left-hand side's
+stage invariance (`SoundEq.of_diag`).
+
 `SoundEq` is type-agnostic, which is what lets the instrumented
 judgment's heterogeneous `trans'` rule go through without sort
 uniqueness, and so breaks the circularity: soundness comes first, type
@@ -584,24 +597,25 @@ consumes `Y` at a subterm", all six possible edges are there.
 Every edge is at a subterm, which is what a simultaneous induction is
 for. The ones that carry the argument:
 
-- **`dir` ← `ty`.** `stage_app`/`stage_snd` read the
-  function's/pair's label off its `SoundTy` (`PinApp.of_sound`,
-  `PinSnd.of_sound`, intgrah's `HasFixedness` together with
-  `outputAtom_rawPi_fixed_support`): the query moves with the stage only
-  at a label that is the argument's type there. `dir_natCase` reads the
-  scrutinee's `TypedAt` to make its predecessor a slot.
-- **`dir` ← `eq`.** The right-hand side's directedness is the left one's,
-  moved across the equation (`SoundDir.of_eq`), as intgrah's `symm`
-  rebuilds the right side's fixedness through `agrees`; `pair`, `Y` and
-  `tr` need it for the right-hand codomain, body and motive.
+- **`eq` ← `ty`.** `sound_app_eq`/`sound_snd_eq` read the
+  function's/pair's label off its `SoundTy` (`Interp.lam_label_ty`,
+  `Interp.pair_label_ty`, intgrah's `HasFixedness` together with
+  `outputAtom_rawPi_fixed_support`): the query moves along `a[σ] ≡ a'[σ₂]`
+  only at a label that is the argument's type there.
+- **`dir` ← `ty`.** `dir_natCase` reads the scrutinee's `TypedAt` to make
+  its predecessor a slot.
+- **`dir` ← `eq`.** A binder's directedness takes its body's bundle, whose
+  stage invariance is the body's `SoundEq` (`Sound.bundle`); and the
+  right-hand side's directedness is the left one's, moved across the
+  equation (`DirAt.of_eq`), as intgrah's `symm` rebuilds the right side's
+  fixedness through `agrees`.
 - **`ty` ← `dir`, `eq` ← `dir`.** Joining two approximants of a subterm,
   which `sound_app_dom`, `sound_beta`, `Interp.inst` and the merges do,
-  takes its directedness; `sound_pair_eq` moves the codomain along the
-  first component by its `StageInv`.
+  takes its directedness.
 - **`ty` ← `eq`.** `symm` rebuilds it for the other side
   (`SoundTy.of_eq`).
-- **`eq` ← both others**, at the computation rules: `sound_beta`,
-  `sound_Y_unfold` and `SoundEq.inst_cod` each take some of them.
+- **`eq` ← both others**, at the computation rules: `sound_beta` and
+  `sound_Y_unfold` each take some of them.
 
 So every pair of notions is a two-long cycle.
 
@@ -705,10 +719,10 @@ A dash means the notion has no counterpart on that side.
 
 | intgrah | here |
 |---|---|
-| `Ctx := Quotient RawCtx.homRel`; a stage is a morphism, a typed substitution modulo defeq | a stage is a raw `Subst`; invariance under `Ctx.SubstEq` is `StageInv`, a projection of the `SoundDir` bundle that `IsDefEq.sound` proves |
-| equality of morphisms mod defeq free; functoriality in the stage, free | `StageInv`, one lemma per former in the soundness induction, each clause carrying what moves its own label; no functoriality, since the stage's context never moves |
+| `Ctx := Quotient RawCtx.homRel`; a stage is a morphism, a typed substitution modulo defeq | a stage is a raw `Subst`; invariance under `Ctx.SubstEq` is `StageInv`, the diagonal of the two-stage `SoundEq` that `IsDefEq.sound` proves |
+| equality of morphisms mod defeq free; functoriality in the stage, free | `SoundEq` relates two stages, so each congruence moves its labels across both the equation and the stage at once, each clause carrying what moves its own label; no functoriality, since the stage's context never moves |
 | `rawInterpret`, a *function* on raw terms, each clause supping over the typings it needs | `Interp`, a relation, those typings being clause premises |
-| `RawValue = ΩLower`, a Kripke lower set; `ΩIdeal` adds directedness | one shape; directedness is `SoundDir`, a field of the soundness induction (§3) |
+| `RawValue = ΩLower`, a Kripke lower set; `ΩIdeal` adds directedness | one shape; directedness is `DirAt`, a field of the soundness induction (§3) |
 | `IsDirected`, a field of the ideal | `DirAt Γ t`, whose conclusion is his upper bound in the set |
 | `Compatible.of_common_upper` | `TShape.Compat.of_common_upper` |
 | `cSup`, `CondSemilatticeSup` | `Shape.join` with `Shape.Compat` |
@@ -720,7 +734,7 @@ A dash means the notion has no counterpart on that side.
 | `sourceQuery`, the set of all typings of the argument, transported as the image of a set | the λ-shape's own domain label, and one lookup (§1) |
 | `normalizedBodyAction`: the body read at `rawExtend ⟦A⟧ x` | the binder clauses read it at the entry's own input, and demand that input typed at the domain (§5) |
 | `application_piOperator_fixed` | `Interp.lam_label_ty` for the support half, `SoundTy`'s saturation for the normalisation half |
-| `HasEquality`, `HasFixedness` | `SoundEq`, `SoundTy` |
+| `HasEquality` (as `Agrees`), `HasFixedness` | `SoundEq`, `SoundTy` |
 | `HasSubstitution`, `HasRenaming`, fields of `RawTermProperties` proved inside the main induction | `Interp.to_substTerm`, `Interp.weak'`/`unweak`, standalone lemmas whose only semantic hypothesis is the substitution's directedness |
 | `SingleSubstitution.variable_eq` | `Interp.bvar_iff` |
 | `SourceAdmissible` | `Adm`, plus the naming his quotient makes unnecessary (§6) |

@@ -113,12 +113,13 @@ theorem trans (hΔ : ⊢ Δ) :
   | ⟨⟨u, h1⟩, v, h2⟩, ⟨⟨_, h3⟩, _, h4⟩ =>
     ⟨⟨u, h1.trans' h3⟩, v, h2.trans' (h1.symm.defeqDF_l hΔ h4)⟩
 
-theorem subst (hΘ : ⊢ Θ) (W : Ctx.SubstEq Θ τ τ Δ) :
-    PiLabelEq Δ A B A' B' → PiLabelEq Θ (A.subst τ) (B.subst τ.lift) (A'.subst τ) (B'.subst τ.lift)
+theorem subst (hΘ : ⊢ Θ) (W : Ctx.SubstEq Θ τ τ₂ Δ) :
+    PiLabelEq Δ A B A' B' →
+      PiLabelEq Θ (A.subst τ) (B.subst τ.lift) (A'.subst τ₂) (B'.subst τ₂.lift)
   | ⟨⟨u, h1⟩, v, h2⟩ =>
-    have hA := h1.hasType.1.subst hΘ W
+    have hA := h1.hasType.1.subst hΘ W.left
     have hΘA : ⊢ A.subst τ :: Θ := ⟨hΘ, _, hA⟩
-    ⟨⟨u, h1.subst hΘ W⟩, v, h2.subst hΘA (W.lift h1.hasType.1 hA)⟩
+    ⟨⟨u, h1.subst' hΘ W⟩, v, h2.subst' hΘA (W.lift h1.hasType.1 hA)⟩
 
 end PiLabelEq
 
