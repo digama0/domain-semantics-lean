@@ -1232,6 +1232,11 @@ theorem Ctx.SubstEq.trans {Δ : List Term} (hΔ : ⊢ Δ) {Γ : List Term} {σ�
   refine .cons (ih W₂') hA (hhead.trans ?_)
   exact (hA.subst' hΔ W₁').symm.defeqDF hhead₂
 
+theorem Ctx.SubstEq.symm {Δ : List Term} (hΔ : ⊢ Δ) {Γ : List Term} {σ σ' : Subst}
+    (W : Ctx.SubstEq Δ σ σ' Γ) : Ctx.SubstEq Δ σ' σ Γ := by
+  induction W with | nil => exact .nil | cons W' hA hhead ih
+  exact .cons ih hA ((hA.subst' hΔ W').defeqDF hhead.symm)
+
 /-- Substitution at position 0 (single-variable instantiation), derived from
 the general `IsDefEq.subst` lemma using
 `SubstS.cons (SubstS.weak .refl) hA₀ h₀`. -/

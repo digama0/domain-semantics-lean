@@ -1189,9 +1189,8 @@ theorem graph_coherent {Γ Δ : List Term} {A C t : Term} {σ ρ} {u : Bool} (h�
     f.Compat Shape.Compat Δ (A.subst σ) f := by
   have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hAty⟩
   refine (ShapeFun.lift_compat (Nat.le_refl k)).1 ?_
-  refine graph_cross hΔ hAty W hwρ (hB.dir hΓA).1 (fun h hm => ?_) (Nat.le_refl k)
-    (Nat.le_refl k) hent hent hbody hbody
-  exact IsDefEq.stage hΓA hB hΔ (.cons (σ := σ.cons _) (σ' := σ.cons _) W hAty h) hm
+  exact graph_cross hΔ hAty W hwρ (hB.dir hΓA).1 (Nat.le_refl k) (Nat.le_refl k)
+    hent hent hbody hbody
 
 /-- Each entry of a λ-approximant is an admissible stage: its label is
 typed at the domain, and the slot it opens is hereditarily typed there
@@ -1243,7 +1242,7 @@ theorem lam_pi_code {Γ Δ : List Term} {A B : Term} {u v : Bool} {σ ρ}
   have W := hAdm.stage
   have ihBc := ihBty.codeAt
   have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hAty⟩
-  have ihBdir := (hB.dir hΓA).1
+  have ihBdir := (hB.dir hΓA).1.diag
   have hwρ := hAdm.wf
   have hstage := lam_stage hAty ihAd hAdm hA hwf hNV
   -- the codes, collected and brought to one level
@@ -1353,8 +1352,8 @@ theorem sound_lam_dom {Γ : List Term} {A B b : Term} {u v : Bool}
     SoundTy Γ (.lam A b) (.forallE A B) := by
   have ihBc := ihBty.codeAt
   have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hAty⟩
-  have ihbdir := (hb.dir hΓA).1
-  have ihBdir := (hB.dir hΓA).1
+  have ihbdir := (hb.dir hΓA).1.diag
+  have ihBdir := (hB.dir hΓA).1.diag
   intro Δ σ ρ hAdm m hm
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -1609,7 +1608,7 @@ theorem sound_pair_snd {Γ : List Term} {A B a b : Term} {u v : Bool}
     (ihAty : SoundTy Γ A (.sort u)) (ihadom : SoundTy Γ a A)
     (ihbdom : SoundTy Γ b (B.inst a)) :
     SoundEq Γ (.snd (.pair A B a b)) b := by
-  have ihadir := (ha.dir hΓ).1
+  have ihadir := (ha.dir hΓ).1.diag
   intro Δ σ ρ hAdm m
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -1766,9 +1765,9 @@ theorem pair_sigma_code {Γ Δ : List Term} {A B a : Term} {u v : Bool} {σ ρ}
   have W := hAdm.stage
   have ihAc := ihAty.codeAt
   have ihBc := ihBty.codeAt
-  have ihAdir := (hAty.dir hΓ).1
+  have ihAdir := (hAty.dir hΓ).1.diag
   have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hAty⟩
-  have ihBdir := (hB.dir hΓA).1
+  have ihBdir := (hB.dir hΓA).1.diag
   have hwρ := hAdm.wf
   have hAσ : Δ ⊢ A.subst σ : .sort u := hAty.subst hΔ W
   have hΔA : ⊢ (A.subst σ :: Δ) := ⟨hΔ, _, hAσ⟩
@@ -1878,8 +1877,8 @@ theorem sound_pair_dom {Γ : List Term} {A B a b : Term} {u v : Bool}
     (ihBty : SoundTy (A :: Γ) B (.sort v)) :
     SoundTy Γ (.pair A B a b) (.sigma A B) := by
   have ihBc := ihBty.codeAt
-  have ihAdir := (hAty.dir hΓ).1
-  have ihadir := (hat.dir hΓ).1
+  have ihAdir := (hAty.dir hΓ).1.diag
+  have ihadir := (hat.dir hΓ).1.diag
   have ihBdir := (hB.dir (show ⊢ (A :: Γ) from ⟨hΓ, _, hAty⟩)).1
   intro Δ σ ρ hAdm m hm
   have hΔ := hAdm.ctx
@@ -1990,7 +1989,7 @@ theorem sound_pair_eq_of {Γ : List Term} {A A' B B' a a' b b' : Term} {u v : Bo
   have hcode' : Interp Δ (A' :: Γ) B' (σ.cons (a.subst σ)) (ρ.push x.T) c :=
     ((ihB hAdm').1 hcode).ctx hΓA' (.defeqHead W.wf hAA') Lookup.cons_head
   have hcode'' : Interp Δ (A' :: Γ) B' (σ.cons (a'.subst σ)) (ρ.push x.T) c := by
-    refine hB'ty.stage hΓA' hΔ ?_ hcode'
+    refine hB'ty.stage hΓA' hΔ ?_ (hAdm.wf.push (u := x.T) hwp.2.2.2.1) hcode'
     exact .cons (σ := σ.cons (a.subst σ)) (σ' := σ.cons (a'.subst σ)) W hAA'.hasType.2
       (hAσ.defeqDF haσ)
   refine .pair ((iha hAdm).1 ha) ((ihb hAdm).1 hb) ((ihA hAdm).1 hA) hd ?_ hwp' hcode'' hcty ?_
@@ -2035,9 +2034,7 @@ theorem sound_graph_lookup {Γ Δ : List Term} {A B : Term} {σ ρ} {u : Bool}
     (hq : Δ ⊢ tm : ty) (hty : TyEq Δ ty (A.subst σ)) {c : TShape}
     (hc : TEvaluates Δ g ty tm x c) :
     Interp Δ (A :: Γ) B (σ.cons tm) (ρ.push x) c :=
-  graph_lookup hΔ hA W hwρ (IsDefEq.dir hΓA hB).1
-    (fun h hm => IsDefEq.stage hΓA hB hΔ (.cons (σ := σ.cons _) (σ' := σ.cons _) W hA h) hm)
-    hbody hx hq hty hc
+  graph_lookup hΔ hA W hwρ (IsDefEq.dir hΓA hB).1 hbody hx hq hty hc
 
 /-- Directedness of an instantiation, from the two terms' own.
 
@@ -2057,8 +2054,8 @@ theorem dir_inst {Γ Δ : List Term} {A a b B : Term} {u : Bool} {σ ρ}
     ∃ s, s.WF Δ ∧ Interp Δ Γ (b.inst a) σ ρ s ∧ m₁.LE Δ s ∧ m₂.LE Δ s := by
   have hΔ := hAdm.ctx
   have W := hAdm.stage
-  have iha := (ha.dir hΓ).1
-  have ihb := (hb.dir (show ⊢ (A :: Γ) from ⟨hΓ, _, hA⟩)).1
+  have iha := (ha.dir hΓ).1.diag
+  have ihb := (hb.dir (show ⊢ (A :: Γ) from ⟨hΓ, _, hA⟩)).1.diag
   have hwρ : ρ.WF Δ Γ := hAdm.wf
   have hinst {m : TShape} : Interp Δ Γ (b.inst a) σ ρ m ↔
       ∃ x, Interp Δ (A :: Γ) b ((Subst.one a).comp σ) (ρ.push x) m ∧ Interp Δ Γ a σ ρ x :=
@@ -2138,9 +2135,9 @@ theorem sound_app_dom {Γ : List Term} {A B f a : Term} {u v : Bool}
     (hadom : SoundTy Γ a A) (hft : Γ ⊢ f : .forallE A B) (hfty : SoundTy Γ f (.forallE A B))
     (hBaty : SoundTy Γ (B.inst a) (.sort v)) :
     SoundTy Γ (.app f a) (B.inst a) := by
-  have hadir := (ha.dir hΓ).1
+  have hadir := (ha.dir hΓ).1.diag
   have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hA⟩
-  have hBdir := (hB.dir hΓA).1
+  have hBdir := (hB.dir hΓA).1.diag
   intro Δ σ ρ hAdm m hm
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -2310,9 +2307,9 @@ theorem sound_snd_dom {Γ : List Term} {A B p : Term} {u v : Bool}
     (hfst : Γ ⊢ .fst p : A) (hfdom : SoundTy Γ (.fst p) A)
     (hpty : SoundTy Γ p (.sigma A B)) (hBfd : SoundTy Γ (B.inst (.fst p)) (.sort v)) :
     SoundTy Γ (.snd p) (B.inst (.fst p)) := by
-  have hfdir := (hfst.dir hΓ).1
+  have hfdir := (hfst.dir hΓ).1.diag
   have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hA⟩
-  have hBdir := (hB.dir hΓA).1
+  have hBdir := (hB.dir hΓA).1.diag
   intro Δ σ ρ hAdm m hm
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -2573,9 +2570,7 @@ theorem sound_beta {Γ : List Term} {A B e e' : Term} {u : Bool}
     have hev' := (hev.trans hΔ (hlelam.lam_decomp hΔ hwf (.refl hwf.2.2.1))).retype hlelam.lam_dom
     refine (hinst.2 ⟨_, ?_, hx⟩).mono hΔ hle
     rw [Subst.one_comp]
-    exact graph_lookup hΔ hA W hwρ ihedir
-      (fun h hm => hbe.stage hΓA hΔ (.cons (σ := σ.cons _) (σ' := σ.cons _) W hA h) hm)
-      hbody hx.wf he'σ (TyEq.refl hAσ) hev'
+    exact graph_lookup hΔ hA W hwρ ihedir hbody hx.wf he'σ (TyEq.refl hAσ) hev'
   intro h
   obtain ⟨n, s⟩ := m
   by_cases hb : s.IsBot
@@ -2641,7 +2636,7 @@ theorem sound_natCase_succ {Γ : List Term} {C a b n : Term}
     (hPb : b.Pinned (.nat :: Γ))
     (hΓ : ⊢ Γ) (hn : Γ ⊢ n : .nat) (hb : .nat :: Γ ⊢ b : B) (ihndom : SoundTy Γ n .nat) :
     SoundEq Γ (.natCase C (.succ n) a b) (b.inst n) := by
-  have ihndir := (hn.dir hΓ).1
+  have ihndir := (hn.dir hΓ).1.diag
   have hΓN : ⊢ (.nat :: Γ) := ⟨hΓ, _, .nat⟩
   intro Δ σ ρ hAdm m
   have hΔ := hAdm.ctx
@@ -2659,10 +2654,11 @@ theorem sound_natCase_succ {Γ : List Term} {C a b n : Term}
     -- the two labels for the binder are one, by `succ` injectivity
     have ht : Δ ⊢ n.subst σ ≡ _ : .nat := heq.succ_inj hΔ
     cases hM with | succ hv hle
-    refine hinst.2 ⟨_, ?_, hv.mono hΔ (hle.succ_decomp hΔ)⟩
+    refine hinst.2 ⟨_, ?_, hv⟩
     rw [Subst.one_comp]
-    refine hb.stage hΓN hΔ ?_ hbody
-    exact .cons W .nat ht.symm
+    refine hb.stage hΓN hΔ (.cons (σ := σ.cons _) (σ' := σ.cons _) W .nat ht.symm)
+      (hAdm.wf.push hv.wf) ?_
+    exact hbody.mono_val hΔ (Valuation.LE.push.2 ⟨.refl hAdm.wf, hle.succ_decomp hΔ⟩)
   · obtain ⟨x, hbody, hx⟩ := hinst.1 h
     obtain ⟨k, v⟩ := x
     refine .natCase_succ (.succ hx (.refl hx.wf)) (.succDF hnσ) ?_ (.succDF hn)
@@ -2675,7 +2671,7 @@ theorem sound_Y_unfold {Γ : List Term} {A b : Term} {u : Bool} (hΓ : ⊢ Γ)
     (hA : Γ ⊢ A : .sort u) (hb : A :: Γ ⊢ b : A.lift)
     (hY : Γ ⊢ .Y A b : A) (ihAty : SoundTy Γ A (.sort u)) (ihYdom : SoundTy Γ (.Y A b) A) :
     SoundEq Γ (.Y A b) (b.inst (.Y A b)) := by
-  have ihYdir := (hY.dir hΓ).1
+  have ihYdir := (hY.dir hΓ).1.diag
   intro Δ σ ρ hAdm m
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -2800,7 +2796,7 @@ theorem sound_natCase_dom {Γ : List Term} {C M a b : Term} {v : Bool} (hΓ : �
       ((C.lift' (.cons (.skip .refl))).inst (.succ (.bvar 0))))
     (hMt : Γ ⊢ M : .nat) (ihMty : SoundTy Γ M .nat) :
     SoundTy Γ (.natCase C M a b) (C.inst M) := by
-  have ihMdir := (hMt.dir hΓ).1
+  have ihMdir := (hMt.dir hΓ).1.diag
   have hΓN : ⊢ (.nat :: Γ) := ⟨hΓ, _, .nat⟩
   have hzdir :=
     dir_atom (Γ := Γ) (t := .zero) Interp.le_zero (fun h => .zero h) trivial
@@ -2823,7 +2819,7 @@ theorem sound_natCase_dom {Γ : List Term} {C M a b : Term} {v : Bool} (hΓ : �
     have hIc : Interp Δ Γ (C.inst M) σ ρ c := by
       refine (Interp.inst (A := .nat) (b := C) hΔ hΓ .nat hMt hC hPC W hAdm ihMty hwρ).2
         ⟨x, ?_, hMz.mono hΔ hxz.le_zero⟩
-      rw [Subst.one_comp]; exact hC.stage hΓN hΔ W0 hCx
+      rw [Subst.one_comp]; exact hC.stage hΓN hΔ W0 (hwρ.push hxz.wf) hCx
     have hcc := hCMd.codeAt hAdm hIc
     refine ⟨ma, c, .natCase_zero hMz hz hma' hMt, hmle, hIc, ?_, hcc⟩
     exact hNV.defeq hΔ hcc (hC.natCase_zero_stage hΔ W hat hbt hz).symm
@@ -2863,7 +2859,7 @@ theorem sound_natCase_dom {Γ : List Term} {C M a b : Term} {v : Bool} (hΓ : �
   have hIc : Interp Δ Γ (C.inst M) σ ρ c := by
     refine (Interp.inst (A := .nat) (b := C) hΔ hΓ .nat hMt hC hPC W hAdm ihMty hwρ).2
       ⟨y, ?_, hMs.mono hΔ hyle⟩
-    rw [Subst.one_comp]; exact hC.stage hΓN hΔ W1 hCy'
+    rw [Subst.one_comp]; exact hC.stage hΓN hΔ W1 (hwρ.push hyle.wf) hCy'
   have hcc := hCMd.codeAt hAdm hIc
   refine ⟨mb, c, .natCase_succ hMs heq hmb' hMt, hmle, hIc, ?_, hcc⟩
   exact hNV.defeq hΔ hcc (hC.natCase_succ_stage hΔ W hat hbt heq).symm
@@ -2951,7 +2947,8 @@ theorem sound_Y_eq_aux {Δ : List Term} (hΔ : ⊢ Δ) {Γ : List Term} {t : Ter
   have hΓA' : ⊢ (A' :: Γ') := ⟨hΓ, _, hAA'.hasType.2⟩
   refine .Y hx' ((ihAeq hAdm).1 hd) hdty ?_ ?_ ⟨u, hAA'.hasType.2⟩ (hAA'.defeqDF hYY'.hasType.2)
   · exact (hslotY.defeq hΔ (hYY'.subst hΔ W)).conv (TyEq.symm ⟨u, hAA'.subst hΔ W⟩)
-  exact hb'.stage hΓA' hΔ W' (hbody'.ctx hΓA' (.defeqHead hΓ hAA') Lookup.cons_head)
+  exact hb'.stage hΓA' hΔ W' (hAdm.wf.push hx'.wf)
+    (hbody'.ctx hΓA' (.defeqHead hΓ hAA') Lookup.cons_head)
 
 /-- The `SoundEq` half of `YDF`. -/
 theorem sound_Y_eq {Γ : List Term} {A A' b b' : Term} {u : Bool} (hΓ : ⊢ Γ)
@@ -3055,7 +3052,7 @@ theorem sound_tr_eq_of {Γ : List Term} {A A' a a' b b' C C' X X' H H' : Term}
     ?_ ?_ hcb ?_ (fun hr => ?_) ?_ ⟨u, hAA'.hasType.2⟩ (hAA'.defeqDF haa'.hasType.2)
     (hAA'.defeqDF hbb'.hasType.2)
   · exact (hslotv.defeq hΔ (hbb'.subst hΔ W)).conv (TyEq.symm ⟨u, hAσ⟩)
-  · refine hCC'.hasType.2.stage hΓA' hΔ WC' ?_
+  · refine hCC'.hasType.2.stage hΓA' hΔ WC' (hAdm.wf.push ha.wf) ?_
     exact ((ihCeq hAdm').1 hC).ctx hΓA' (.defeqHead hΓ hAA') Lookup.cons_head
   · refine ⟨hslotc.1.defeq hΔ hcX (hXX'.subst hΔ W), ?_⟩
     exact (hslotc.conv (TyEq.symm ⟨v, hCC'.subst' hΔ WC'⟩)).2
@@ -3094,7 +3091,7 @@ theorem sound_tr_dom {Γ : List Term} {A a b C X H : Term} {r u v : Bool} (hΓ :
     (hA : Γ ⊢ A : .sort u) (ha : Γ ⊢ a : A) (hb : Γ ⊢ b : A) (hC : A :: Γ ⊢ C : .sort v)
     (hX : Γ ⊢ X : C.inst a) (hHt : Γ ⊢ H : .id r A a b) (ihbdom : SoundTy Γ b A) :
     SoundTy Γ (.tr r A a b C X H) (C.inst b) := by
-  have ihbdir := (hb.dir hΓ).1
+  have ihbdir := (hb.dir hΓ).1.diag
   intro Δ σ ρ hAdm m hm
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -3123,7 +3120,7 @@ theorem sound_tr_refl_eq {Γ : List Term} {A a C X : Term} {u v : Bool} {r : Boo
     (ihadom : SoundTy Γ a A) (ihC : SoundTy (A :: Γ) C (.sort v))
     (ihxdom : SoundTy Γ X (C.inst a)) :
     SoundEq Γ (.tr r A a a C X (.refl r a)) X := by
-  have ihadir := (ha.dir hΓ).1
+  have ihadir := (ha.dir hΓ).1.diag
   intro Δ σ ρ hAdm m
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -3431,7 +3428,7 @@ theorem sound_eta_to {Γ : List Term} {A B e : Term} {u : Bool} (hΓ : ⊢ Γ)
     Interp Δ Γ e σ ρ m := by
   have hΔ := hAdm.ctx
   have W := hAdm.stage
-  have ihedir := (he.dir hΓ).1
+  have ihedir := (he.dir hΓ).1.diag
   have hwρ := hAdm.wf
   cases hm with
   | bot => exact .bot
@@ -3565,7 +3562,7 @@ theorem sound_fst_snd_of {Γ : List Term} {A B p : Term} {u v : Bool} (hΓ : ⊢
   have hΔ := hAdm.ctx
   have W := hAdm.stage
   have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hA⟩
-  have ihBdir := (hB.dir hΓA).1
+  have ihBdir := (hB.dir hΓA).1.diag
   have hwρ := hAdm.wf
   have hfst : Γ ⊢ .fst p : A := .fstDF hA hB hp
   have hAσ : Δ ⊢ A.subst σ : .sort u := hA.subst hΔ W
@@ -3617,7 +3614,8 @@ theorem sound_fst_snd_of {Γ : List Term} {A B p : Term} {u v : Bool} (hΓ : ⊢
     .snd hP hname (.refl hyw) (.of_typed hfst hAlab)
   -- the code for `B[fst p]`, read at the pair's own name
   have hIc : Interp Δ (A :: Γ) B (σ.cons ((Term.fst p).subst σ)) (ρ.push (Shape.T x)) cc := by
-    refine Interp.stage hΔ hΓA hB (Ctx.SubstEq.cons (σ := σ.cons a₀) W hA ?_) ?_
+    refine IsDefEq.stage hΓA hB hΔ (Ctx.SubstEq.cons (σ := σ.cons a₀) (σ' := σ.cons _) W hA ?_)
+      (hwρ.push hxw) ?_
     · exact hAlab.defeqDF hname
     · refine sound_graph_lookup hΓA hA hB hΔ W hbodyc hxw hwρ ?_ hSgLab.1 ?_
       · exact hlabP.defeqDF hwP.2.1
@@ -3651,7 +3649,7 @@ theorem sound_fst_snd_to {Γ : List Term} {A B p : Term} {u v : Bool}
     Interp Δ Γ p σ ρ m := by
   have hΔ := hAdm.ctx
   have W := hAdm.stage
-  have ihpdir := (hp.dir W.wf).1
+  have ihpdir := (hp.dir W.wf).1.diag
   have hwρ := hAdm.wf
   have hfst : Γ ⊢ .fst p : A := .fstDF hA hB hp
   cases hm with

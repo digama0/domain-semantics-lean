@@ -424,7 +424,8 @@ interpretation, its order lemmas and `Interp.lift`. So `Directed.lean`
 imports `Interp` and nothing else. It holds one theorem per typing
 rule (`sound_forallE_dir`, `dir_pair`, `dir_app` and so on, each the whole
 of its rule's argument, the upper bound's construction included),
-`IsDefEq.stage`, and the order-inversion lemmas (`TShape.LE.lam_ub` and
+one stage-invariance lemma per former (`stage_lam` and so on), and the
+order-inversion lemmas (`TShape.LE.lam_ub` and
 friends) that read a head back off a bound.
 
 Standing alone has a consequence worth stating: **nothing outside this
@@ -730,8 +731,8 @@ A dash means the notion has no counterpart on that side.
 
 | intgrah | here |
 |---|---|
-| `Ctx := Quotient RawCtx.homRel`; a stage is a morphism, a typed substitution modulo defeq | a stage is a raw `Subst`; invariance under `Ctx.SubstEq` is the theorem `Interp.stage` |
-| equality of morphisms mod defeq free; functoriality in the stage, free | `Interp.stage`, structural in the term, each clause carrying what moves its own label; no functoriality, since the stage's context never moves |
+| `Ctx := Quotient RawCtx.homRel`; a stage is a morphism, a typed substitution modulo defeq | a stage is a raw `Subst`; invariance under `Ctx.SubstEq` is the theorem `IsDefEq.stage`, the second projection of the `SoundDir` bundle |
+| equality of morphisms mod defeq free; functoriality in the stage, free | `IsDefEq.stage`, one lemma per former in the typing induction, each clause carrying what moves its own label; no functoriality, since the stage's context never moves |
 | `rawInterpret`, a *function* on raw terms, each clause supping over the typings it needs | `Interp`, a relation, those typings being clause premises |
 | `RawValue = ΩLower`, a Kripke lower set; `ΩIdeal` adds directedness | one shape; directedness is `SoundDir`, an induction of its own (§3) |
 | `IsDirected`, a field of the ideal | `SoundDir Γ t`, with `sound_dir_of_ub` as his form of the conclusion |
