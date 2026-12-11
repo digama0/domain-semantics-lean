@@ -868,8 +868,8 @@ not give.  With the labels' typings in the clauses this is no longer a
 statement about raw terms: moving an interpretation into a *smaller*
 context means moving its typings there, and the syntax has weakening but
 not strengthening.  So the lemma is indexed by a typing of the term in
-the small context, and the induction runs on that — the same shape as
-`IsDefEq.stage`, and for the same reason.
+the small context, and the induction runs on that, for the reason the
+stage lemmas (`stage_lam` and the rest) take the term's typing.
 
 `popl27` proves the raw version by casing on the term at each step; here
 each case of the *typing* supplies the premises the clause needs. -/
@@ -1063,9 +1063,9 @@ theorem List.exists_pairs {α β : Type _} {P : α → β → Prop} {g : List α
 The forward direction of term substitution reads one valuation out of
 each subderivation and has to return a single one.  Valuations join
 slotwise, and a slot's join is again an approximant of its `θ i` only by
-that term's directedness — so the lemmas that do the merging live past
-`IsDefEq.dir`, in `Sound.lean`, and only the two definitions they
-merge are here. -/
+that term's directedness, so the lemmas that do the merging take the
+substitution's (`Subst.Dir`) and live in `Directed.lean` and `Sound.lean`;
+only the two definitions they merge are here. -/
 
 def Valuation.join (ρ₁ ρ₂ : Valuation) : Valuation := fun i => (ρ₁ i).join (ρ₂ i)
 

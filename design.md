@@ -407,47 +407,44 @@ enlargements and joins expressible and keeps a context index off every
 signature; `Adm.unlift`, its restriction along a context lift, is what
 the weakening lemmas run on.
 
-**`SoundDir Γ t`** (`Directed.lean`): directedness, that two approximants
-of `t` have a common upper bound that is still an approximant, at every
-stage the context admits. This is intgrah's `HasIdeality`. He proves it
-inside the main induction because his `app` case needs the function's
-fixedness — his query is the *set* of all typings of the argument, and
-collapsing that sup to the canonical label is what the function's typing
-pays for. Ours is `IsDefEq.dir`, a *separate* induction on typing,
-running under the weaker `Valuation.WF` rather than `Adm`, which works
-because a λ-shape carries its own domain label (§1) and because
-`IsDefEq.dir` never instantiates a binder.
+**`SoundDir Γ t`** (`Directed.lean`): directedness across definitionally
+equal stages. Two approximants of `t`, one at each of two admissible
+substitutions related by `Ctx.SubstEq`, have a common upper bound that is
+an approximant at both. At one substitution this is directedness
+(`DirAt`), intgrah's `HasIdeality`; with `⊥` as one of the two it is stage
+invariance (`StageInv`), which his quotient gives for free. He proves
+directedness inside the main induction because his `app` case needs the
+function's fixedness. Ours is inside it too, as the `dir` field of `Sound`
+(§5), so it runs under `Adm`, at the stages the induction hypotheses
+speak about.
 
-That induction is its own file, and what makes it one is that it needs
-none of `Interp`'s substitution or merging machinery — only the
-interpretation, its order lemmas and `Interp.lift`. So `Directed.lean`
-imports `Interp` and nothing else. It holds one theorem per typing
-rule (`sound_forallE_dir`, `dir_pair`, `dir_app` and so on, each the whole
-of its rule's argument, the upper bound's construction included),
-one stage-invariance lemma per former (`stage_lam` and so on), and the
-order-inversion lemmas (`TShape.LE.lam_ub` and
-friends) that read a head back off a bound.
+Running under `Adm` means a recursive call under a binder is at a stage
+extended by a *slot*. The joined argument has to be named at a joined
+approximant of the annotation, and that approximant has to be a code,
+which the annotation's `CodeAt` gives (`Adm.cons_slot`; `Adm.cons_slot₂`
+for the moved stage). `natCase`'s predecessor slot is typed by the
+scrutinee's `TypedAt` (`Adm.cons_pred`).
 
-Standing alone has a consequence worth stating: **nothing outside this
-file mentions `SoundDir` at all**, and nothing anywhere carries a
-directedness premise. Directedness holds of every well-typed term, so a
-premise asking for it is never information — it is the typing the caller
-already has. Each lemma derives what it needs from a typing in its own
-signature, which is why `Interp.inst` takes no directedness of its
-argument and the `sound_*` lemmas take none of their subterms'.
+`Directed.lean` holds the cases: one directedness lemma per typing rule
+(`sound_forallE_dir`, `dir_pair`, `dir_app` and so on, each the whole of
+its rule's argument, the upper bound's construction included), one
+stage-invariance lemma per former (`stage_lam` and so on), the binder
+combinators `graph_cross` and `graph_lookup`, and the order-inversion
+lemmas (`TShape.LE.lam_ub` and friends) that read a head back off a
+bound. It needs none of `Interp`'s substitution or merging machinery,
+only the interpretation, its order lemmas and `Interp.lift`, so it
+imports `Interp` and nothing else. `IsDefEq.sound` assembles each rule's
+bundle from these and the premises' bundles with `SoundDir.mk`.
 
-For a substitution the same fact is `Ctx.SubstEq.dir`: the stage types
-the slot, so `IsDefEq.dir` applies. There is no second case, because
-nothing ever asks about a slot the stage does not type — see
-*Where a substitution ends* below. The substitution lemmas carry the
-stage anyway, so the merges (`to_substTerm`, `body_merge`,
-`Subst.Saturates.lift`, the `Valuation.Approx` joins) have no
-directedness hypothesis either.
-
-The merging lemmas — `to_substTerm`, `inst`, `body_merge` —
-are about `Interp` alone but each needs a slot's two approximants joined,
-so they sit after `IsDefEq.dir` rather than beside the rest of `Interp`'s
-theory.
+A lemma that joins approximants of a subterm takes that subterm's
+directedness as a premise, which the induction hypothesis supplies:
+`Interp.inst` takes the argument's, the `sound_*` lemmas their subterms'.
+For a substitution the premise is `Subst.Dir`, directedness of every
+in-range slot; nothing ever asks about a slot the stage does not type
+(see *Where a substitution ends* below). The merges (`to_substTerm`,
+`body_merge`, `Subst.Saturates.lift`, the `Valuation.Approx` joins) take
+it, `Subst.Dir.lift` carries it under a binder (through `DirAt.weak'`),
+and at `Subst.one a` it is `a`'s own (`Subst.Dir.one`).
 
 ### Where a substitution ends
 
@@ -548,16 +545,17 @@ existential and `to_substTerm` still has to invent `Γ`-level data.
 ## 5. What soundness says
 
 `IsDefEq.sound` takes `⊢ Γ` and `Γ ⊢ t ≡ t' : A` and returns a record
-with four fields — three notions, `pin` once per side — proved in one
-induction over every rule:
+with six fields (four notions, `pin` and `dir` once per side) proved in
+one induction over every rule:
 
 | field | meaning | intgrah |
 |---|---|---|
 | `eq : SoundEq Γ t t'` | the two sides have the same approximants at every admissible stage | `HasEquality` |
 | `ty : SoundTy Γ t A` | **semantic typing**: every approximant sits below one that is a `Slot` at an approximant of `A` | `HasFixedness` read through "ideal = set of approximants", with the names added |
 | `pin`, `pin'` | both sides are `Pinned` | fields of `RawTermProperties` |
+| `dir`, `dir'` | both sides are directed across definitionally equal admissible stages (§3) | `HasIdeality`, plus the quotient's stage invariance |
 
-Four fields, three notions, and nothing syntactic: the record says only
+Six fields, four notions, and nothing syntactic: the record says only
 what the model adds. `SoundTy` is the *saturating* form and the only
 semantic typing notion. The weaker reading — every approximant is itself
 typed at one of `A` — is `SoundTy.approx`, a consequence: typing is
@@ -582,7 +580,7 @@ work, and `Interp.lam_label_ty` is the half of it we have outright.
 
 There is **no notion of join-closure** here, although the `join` rule of
 the graph lookup asks for it wherever a lookup's value has to be typed:
-`tr` in `IsDefEq.dir` is the case with the most to maintain, two
+`tr`'s directedness (`dir_tr`) is the case with the most to maintain, two
 approximants typed at two approximants of the motive needing the joined
 witness typed at the joined motive. Every such point reaches the subject
 join `TShape.Named.join` (§2) directly, so the property of a *type* that
@@ -652,8 +650,10 @@ atoms' own `SoundTy`s (`soundTy_sort`, `soundTy_nat`, `soundTy_unit`,
 `soundTy_zero`, hypothesis-free theorems rather than cases of the
 induction) are proved *through* `of_typedAt`, so asking it for a `SoundTy`
 of the type would make `soundTy_sort` refer to itself. Everywhere else the
-type's `CodeAt` is a `SoundTy … (.sort u)`. `CodeAt` has no relation
-to `SoundEq` or `SoundDir` — `Directed.lean` never reads a name.
+type's `CodeAt` is a `SoundTy … (.sort u)`. The directedness lemmas read
+a binder annotation's `CodeAt` too: a joined argument extends an
+admissible stage only as a slot, and a slot's approximant is a code
+(`Adm.cons_slot`).
 
 ## 6. Why the naming is there
 
@@ -731,11 +731,11 @@ A dash means the notion has no counterpart on that side.
 
 | intgrah | here |
 |---|---|
-| `Ctx := Quotient RawCtx.homRel`; a stage is a morphism, a typed substitution modulo defeq | a stage is a raw `Subst`; invariance under `Ctx.SubstEq` is the theorem `IsDefEq.stage`, the second projection of the `SoundDir` bundle |
-| equality of morphisms mod defeq free; functoriality in the stage, free | `IsDefEq.stage`, one lemma per former in the typing induction, each clause carrying what moves its own label; no functoriality, since the stage's context never moves |
+| `Ctx := Quotient RawCtx.homRel`; a stage is a morphism, a typed substitution modulo defeq | a stage is a raw `Subst`; invariance under `Ctx.SubstEq` is `StageInv`, a projection of the `SoundDir` bundle that `IsDefEq.sound` proves |
+| equality of morphisms mod defeq free; functoriality in the stage, free | `StageInv`, one lemma per former in the soundness induction, each clause carrying what moves its own label; no functoriality, since the stage's context never moves |
 | `rawInterpret`, a *function* on raw terms, each clause supping over the typings it needs | `Interp`, a relation, those typings being clause premises |
-| `RawValue = ΩLower`, a Kripke lower set; `ΩIdeal` adds directedness | one shape; directedness is `SoundDir`, an induction of its own (§3) |
-| `IsDirected`, a field of the ideal | `SoundDir Γ t`, with `sound_dir_of_ub` as his form of the conclusion |
+| `RawValue = ΩLower`, a Kripke lower set; `ΩIdeal` adds directedness | one shape; directedness is `SoundDir`, a field of the soundness induction (§3) |
+| `IsDirected`, a field of the ideal | `DirAt Γ t`, whose conclusion is his upper bound in the set |
 | `Compatible.of_common_upper` | `TShape.Compat.of_common_upper` |
 | `cSup`, `CondSemilatticeSup` | `Shape.join` with `Shape.Compat` |
 | `Graph.IsCoherent`, `InternallyCompatible` | the coherence conjunct of `Shape.WF`, hereditary and label-sensitive |
@@ -753,7 +753,7 @@ A dash means the notion has no counterpart on that side.
 | `SourceAdmissible` with `SingleSubstitution` | `Subst.Saturates` |
 | `Ctx.extension` unquotiented, hence `contextConversion` and `HasRenaming` | nothing: `Interp`'s context index is phantom (`Interp.ctx`) |
 | `rawExtend ⟦C[b/]⟧ ⟦x⟧` as the value of `tr` | the `tr` clause's two typing premises |
-| `IsIdealValued`: the body action directed at every input | `SoundDir (A::Γ) B` at every well-formed slot |
+| `IsIdealValued`: the body action directed at every input | `SoundDir (A::Γ) B` at every admissible slot |
 | `regular`, a field of `RawJudgment` | — (he never uses it) |
 | an ideal is closed under every graph valid for its action | — (a value is one shape; lookup coverage is the replacement) |
 | — | the naming discipline, `TShape.Named` and `Slot`: he has no Σ |

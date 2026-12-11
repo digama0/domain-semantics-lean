@@ -204,7 +204,7 @@ inductive IsDefEq : List Term → Term → Term → Term → Prop where
     Γ ⊢ a : A → Γ ⊢ b : B.inst a →
     Γ ⊢ .snd (.pair A B a b) : B.inst a →
     Γ ⊢ .snd (.pair A B a b) ≡ b : B.inst a
-  | fst_snd : Γ ⊢ p : .sigma A B →
+  | fst_snd : Γ ⊢ A : .sort u → A::Γ ⊢ B : .sort v → Γ ⊢ p : .sigma A B →
     Γ ⊢ .pair A B (.fst p) (.snd p) : .sigma A B →
     Γ ⊢ .pair A B (.fst p) (.snd p) ≡ p : .sigma A B
   | nat : Γ ⊢ .nat : .type
@@ -303,7 +303,7 @@ theorem IsDefEq.weak' (W : Ctx.Lift' ρ Γ Γ') (H : Γ ⊢ e1 ≡ e2 : A) :
     refine lift'_inst_hi B a ρ ▸ .pair_snd (ih1 W) (ih2 W.cons) (ih3 W) ?_ ?_
     · exact lift'_inst_hi B a ρ ▸ ih4 W
     · exact lift'_inst_hi B a ρ ▸ ih5 W
-  | fst_snd _ _ ih1 ih2 => exact .fst_snd (ih1 W) (ih2 W)
+  | fst_snd _ _ _ _ ih1 ih2 ih3 ih4 => exact .fst_snd (ih1 W) (ih2 W.cons) (ih3 W) (ih4 W)
   | nat => exact .nat
   | zero => exact .zero
   | succDF _ ih1 => exact .succDF (ih1 W)
@@ -385,7 +385,7 @@ theorem IsDefEq.isType (hΓ : ⊢ Γ) (H : Γ ⊢ e1 ≡ e2 : A) : ∃ u, Γ ⊢
   | unit_eta => exact ⟨_, .unit⟩
   | pair_fst h1 => exact ⟨_, h1⟩
   | pair_snd _ _ _ _ _ _ _ _ _ ih5 => exact ih5 hΓ
-  | fst_snd _ _ ih1 => exact ih1 hΓ
+  | fst_snd _ _ _ _ _ _ ih1 => exact ih1 hΓ
   | nat => exact ⟨_, .sort⟩
   | zero => exact ⟨_, .nat⟩
   | succDF => exact ⟨_, .nat⟩
@@ -866,9 +866,12 @@ theorem IsDefEq.substEq' {Γ₀ Γ : List Term} {σ τ : Subst} {e1 e2 A : Term}
           (B.subst σ.lift).inst (a.subst σ) := .pair_snd hA_σ hB_σ ha_σ hb_σ hLHS_σ
       exact subst_inst.symm ▸ this
     exact ⟨ih5_l, ih4_l, H_σ.trans ih4_l⟩
-  | @fst_snd Γ p A B _ _ ih1 ih2 =>
+  | @fst_snd Γ A u B v p hA _ _ _ ihA ihB ih1 ih2 =>
     have ih2_l := (ih2 hΓ₀ W).1
     have ih1_l := (ih1 hΓ₀ W).1
+    have hA_σ : Γ₀ ⊢ A.subst σ : .sort u := (ihA hΓ₀ W.left).1
+    have hB_σ : A.subst σ :: Γ₀ ⊢ B.subst σ.lift : .sort v :=
+      (ihB (show ⊢ A.subst σ :: Γ₀ from ⟨hΓ₀, _, hA_σ⟩) (W.left.lift hA hA_σ)).1
     have hp_σ : Γ₀ ⊢ p.subst σ : (Term.sigma A B).subst σ := (ih1 hΓ₀ W.left).1
     have hLHS_σ : Γ₀ ⊢ (Term.pair A B (.fst p) (.snd p)).subst σ : (Term.sigma A B).subst σ :=
       (ih2 hΓ₀ W.left).1
@@ -876,7 +879,7 @@ theorem IsDefEq.substEq' {Γ₀ Γ : List Term} {σ τ : Subst} {e1 e2 A : Term}
         (Term.sigma A B).subst σ := by
       show Γ₀ ⊢ .pair (A.subst σ) (B.subst σ.lift) (.fst (p.subst σ)) (.snd (p.subst σ)) ≡
         p.subst σ : .sigma (A.subst σ) (B.subst σ.lift)
-      exact .fst_snd hp_σ hLHS_σ
+      exact .fst_snd hA_σ hB_σ hp_σ hLHS_σ
     exact ⟨ih2_l, ih1_l, H_σ.trans ih1_l⟩
   | nat => exact ⟨.nat, .nat, .nat⟩
   | zero => exact ⟨.zero, .zero, .zero⟩
@@ -1306,7 +1309,7 @@ theorem IsDefEq.sigma_inv' (hΓ : ⊢ Γ)
   | beta _ _ _ _ _ _ _ _ _ ih
   | eta _ _ ih
   | unit_eta _ ih
-  | fst_snd _ _ ih
+  | fst_snd _ _ _ _ _ _ ih
   | tr_refl _ _ _ _ _ _ _ _ ih =>
     obtain ⟨⟨⟩⟩ | eq := eq
     exact ih hΓ (.inr eq)
@@ -1338,7 +1341,7 @@ theorem IsDefEq.forallE_inv' (hΓ : ⊢ Γ)
   | beta _ _ _ _ _ _ _ _ _ ih
   | eta _ _ ih
   | unit_eta _ ih
-  | fst_snd _ _ ih
+  | fst_snd _ _ _ _ _ _ ih
   | tr_refl _ _ _ _ _ _ _ _ ih =>
     obtain ⟨⟨⟩⟩ | eq := eq
     exact ih hΓ (.inr eq)
@@ -1369,7 +1372,7 @@ theorem IsDefEq.id_inv' (hΓ : ⊢ Γ)
   | defeqDF _ _ _ ih2 => exact ih2 hΓ eq
   | beta _ _ _ _ _ _ _ _ _ ih
   | eta _ _ ih
-  | fst_snd _ _ ih
+  | fst_snd _ _ _ _ _ _ ih
   | tr_refl _ _ _ _ _ _ _ _ ih
   | @Y_unfold _ _ _ _ _ _ _ _ _ _ _ ih =>
     obtain ⟨⟨⟩⟩ | eq := eq
@@ -1458,7 +1461,7 @@ theorem IsDefEq.fst_snd₀ (hΓ : ⊢ Γ) (hp : Γ ⊢ p : .sigma A B) :
     Γ ⊢ .pair A B (.fst p) (.snd p) ≡ p : .sigma A B :=
   let ⟨_, hAB⟩ := hp.isType hΓ
   let ⟨⟨_, hA⟩, _, hB⟩ := hAB.sigma_inv' hΓ (.inl rfl)
-  .fst_snd hp (.pairDF₀ hΓ hA hB (.fstDF₀ hΓ hp) (.sndDF₀ hΓ hp))
+  .fst_snd hA hB hp (.pairDF₀ hΓ hA hB (.fstDF₀ hΓ hp) (.sndDF₀ hΓ hp))
 
 theorem lift_cons_skip_inst_succ_inst {X n : Term} :
     ((X.lift' (.cons (.skip .refl))).inst (.succ (.bvar 0))).inst n = X.inst (.succ n) := by
