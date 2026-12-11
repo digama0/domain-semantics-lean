@@ -1178,11 +1178,9 @@ theorem mem_le_levelMax {α : Type _} {f : α → Nat} {k : Nat} {g : List α} {
   · exact h ▸ Nat.le_max_left ..
   · exact Nat.le_trans (ih h) (Nat.le_max_right ..)
 
-/-- **A graph of a family's values is coherent.**  Two entries with
-definitionally equal labels name one slot of the family, their inputs join
-there, and the family's directedness puts both values under one shape — the
-λ case's cross-pair argument, with the *codomain* in place of the body.  It
-is what makes the Π-shape built below well formed. -/
+/-- **A graph of a family's values is coherent**: `graph_cross` with both
+graphs the same, and the *codomain* as the body family.  It is what makes
+the Π-shape built below well formed. -/
 theorem graph_coherent {Γ Δ : List Term} {A C t : Term} {σ ρ} {u : Bool} (hΔ : ⊢ Δ)
     (hΓ : ⊢ Γ) (hAty : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ t : C) (W : Ctx.SubstEq Δ σ σ Γ)
     (hwρ : Valuation.WF Δ Γ ρ) {k} {f : ShapeFun k}
@@ -1190,22 +1188,10 @@ theorem graph_coherent {Γ Δ : List Term} {A C t : Term} {σ ρ} {u : Bool} (h�
     (hbody : ∀ e ∈ f, Interp Δ (A :: Γ) t (σ.cons e.tm) (ρ.push e.inp.T) e.out.T) :
     f.Compat Shape.Compat Δ (A.subst σ) f := by
   have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hAty⟩
-  have ihBdir := (hB.dir hΓA).1
-  intro e he e' he' hlabq hin
-  have hwx₁ : TShape.WF Δ (Shape.T e.inp) := hent e he
-  have hwx₂ : TShape.WF Δ (Shape.T e'.inp) := hent e' he'
-  have hcx : TShape.Compat Δ (Shape.T e.inp) (Shape.T e'.inp) := TShape.Compat.T.2 hin
-  have hwxj := hwx₁.join hΔ hcx hwx₂
-  have ⟨hjx₁, hjx₂⟩ := TShape.le_join hΔ hwx₁ hwx₂ hcx
-  -- the label equation puts the two bodies at one substitution
-  have heq : Δ ⊢ e'.tm ≡ e.tm : A.subst σ := hlabq.2.symm
-  have Wcons : Ctx.SubstEq Δ (σ.cons e'.tm) (σ.cons e.tm) (A :: Γ) := .cons W hAty heq
-  have Wdiag : Ctx.SubstEq Δ (σ.cons e.tm) (σ.cons e.tm) (A :: Γ) := .cons W hAty heq.hasType.2
-  have hb₂ := IsDefEq.stage hΓA hB hΔ Wcons (hbody e' he')
-  have hb₁' := (hbody e he).mono_val hΔ (Valuation.LE.push.2 ⟨Valuation.LE.refl hwρ, hjx₁⟩)
-  have hb₂' := hb₂.mono_val hΔ (Valuation.LE.push.2 ⟨Valuation.LE.refl hwρ, hjx₂⟩)
-  obtain ⟨_, _, _, hs₁, hs₂⟩ := ihBdir hΔ Wdiag (hwρ.push hwxj) hb₁' hb₂'
-  exact TShape.Compat.T.1 (TShape.Compat.of_common_upper hΔ (by assumption) hs₁ hs₂)
+  refine (ShapeFun.lift_compat (Nat.le_refl k)).1 ?_
+  refine graph_cross hΔ hAty W hwρ (hB.dir hΓA).1 (fun h hm => ?_) (Nat.le_refl k)
+    (Nat.le_refl k) hent hent hbody hbody
+  exact IsDefEq.stage hΓA hB hΔ (.cons (σ := σ.cons _) (σ' := σ.cons _) W hAty h) hm
 
 /-- Each entry of a λ-approximant is an admissible stage: its label is
 typed at the domain, and the slot it opens is hereditarily typed there
@@ -2037,11 +2023,9 @@ the Σ's domain.  That is what the typed approximant gives: the Σ-shape's
 graph labels are all `≡ A[σ]`, and a lookup that reaches a non-`⊥` output
 went through one of them.
 
-`sound_graph_lookup` is `sound_beta_lookup` for a codomain graph, Π's or
-Σ's: every lookup in it at a label of the domain's type is an approximant
-of the codomain at that label, each entry moved there by `IsDefEq.stage`
-along its own label equation and the joins by the codomain's
-directedness. -/
+`sound_graph_lookup` is `graph_lookup` for a codomain graph, Π's or Σ's:
+every lookup in it at a label of the domain's type is an approximant of
+the codomain at that label. -/
 theorem sound_graph_lookup {Γ Δ : List Term} {A B : Term} {σ ρ} {u : Bool}
     (hΓA : ⊢ (A :: Γ)) (hA : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B : .sort v)
     (hΔ : ⊢ Δ) (W : Ctx.SubstEq Δ σ σ Γ)
@@ -2050,19 +2034,10 @@ theorem sound_graph_lookup {Γ Δ : List Term} {A B : Term} {σ ρ} {u : Bool}
     {ty tm : Term} {x : TShape} (hx : TShape.WF Δ x) (hwρ : Valuation.WF Δ Γ ρ)
     (hq : Δ ⊢ tm : ty) (hty : TyEq Δ ty (A.subst σ)) {c : TShape}
     (hc : TEvaluates Δ g ty tm x c) :
-    Interp Δ (A :: Γ) B (σ.cons tm) (ρ.push x) c := by
-  have hdir := (IsDefEq.dir hΓA hB).1
-  have Wtm : Ctx.SubstEq Δ (σ.cons tm) (σ.cons tm) (A :: Γ) := .cons W hA (hty.defeqDF hq)
-  induction hc with
-  | bot => exact .bot
-  | @entry ej hej hlabj hin =>
-    obtain ⟨_, htmj⟩ := hlabj
-    have Wcons : Ctx.SubstEq Δ (σ.cons ej.tm) (σ.cons tm) (A :: Γ) :=
-      .cons W hA (hty.defeqDF htmj)
-    exact Interp.mono_val hΔ (Valuation.LE.push.2 ⟨Valuation.LE.refl hwρ, hin⟩)
-      (IsDefEq.stage hΓA hB hΔ Wcons (hbody ej hej))
-  | lower hle' _ ih => exact ih.mono hΔ hle'
-  | join _ _ _ ih₁ ih₂ => exact (hdir.join hΔ Wtm (hwρ.push hx) ih₁ ih₂).2
+    Interp Δ (A :: Γ) B (σ.cons tm) (ρ.push x) c :=
+  graph_lookup hΔ hA W hwρ (IsDefEq.dir hΓA hB).1
+    (fun h hm => IsDefEq.stage hΓA hB hΔ (.cons (σ := σ.cons _) (σ' := σ.cons _) W hA h) hm)
+    hbody hx hq hty hc
 
 /-- Directedness of an instantiation, from the two terms' own.
 
@@ -2563,47 +2538,14 @@ theorem TShape.LE.zero_succ_absurd' {Δ : List Term} {n} {v : Shape n}
 The rule is padded with typings of both sides, so only `SoundEq` has
 content (intgrah's `of_typings` observation).
 
-`→` is the graph lookup unfolded: the function's λ-shape is covered by the
-rule's own graph, each of whose entries carries the body at the entry's
-label and input, and the entry's label is definitionally the argument, so
-`IsDefEq.stage` puts the body at the argument's stage and `Interp.inst`
-reads it as an approximant of `e[e']`.  The lookup's `join` rule lands on
-two of those, which is why `dir_inst` is needed.  No typing of the input the body is evaluated at the entry's own input.
+`→` is `graph_lookup` with the body as the family: the function's
+λ-shape is covered by the rule's own graph, so the lookup lands on an
+approximant of the body at the argument's stage, which `Interp.inst` reads
+as an approximant of `e[e']`.
 
 `←` builds the one-entry λ-shape `[(A[σ], e'[σ], x, m)]` and looks `m` up
 in it.  The input is typed because `SoundTy e' A` types *every*
 approximant of `e'`, so nothing has to be enlarged. -/
-
-/-- Every lookup in a λ-shape of `lam A e`, at the argument's label, is an
-approximant of `e[e']`.  The `→` half of β, with the graph as a
-parameter so that the induction on the lookup has something to name. -/
-theorem sound_beta_lookup {Γ Δ : List Term} {A B e e' : Term} {σ ρ} {u : Bool}
-    (hΓA : ⊢ (A :: Γ)) (hA : Γ ⊢ A : .sort u) (hbe : A :: Γ ⊢ e : B)
-    (hΔ : ⊢ Δ) (W : Ctx.SubstEq Δ σ σ Γ)
-    {n} {g : ShapeFun n} (hwf : Shape.WF (n := n+1) Δ (.lam (A.subst σ) g))
-    (hbody : ∀ e₀ ∈ g, Interp Δ (A :: Γ) e (σ.cons e₀.tm) (ρ.push e₀.inp.T) e₀.out.T)
-    {x : TShape} (hx : Interp Δ Γ e' σ ρ x)
-    (hdir : ∀ {{m₁ m₂}}, Interp Δ Γ (e.inst e') σ ρ m₁ → Interp Δ Γ (e.inst e') σ ρ m₂ →
-      ∃ s, s.WF Δ ∧ Interp Δ Γ (e.inst e') σ ρ s ∧
-        m₁.LE Δ s ∧ m₂.LE Δ s)
-    (hinst : ∀ {m : TShape}, Interp Δ Γ (e.inst e') σ ρ m ↔
-      ∃ x, Interp Δ (A :: Γ) e ((Subst.one e').comp σ) (ρ.push x) m ∧ Interp Δ Γ e' σ ρ x)
-    {c : TShape} (hc : TEvaluates Δ g (A.subst σ) (e'.subst σ) x c) :
-    Interp Δ Γ (e.inst e') σ ρ c := by
-  induction hc with
-  | bot => exact .bot
-  | @entry ej hej hlab hin =>
-    have hwe := hwf.2.2.1.1 ej hej
-    obtain ⟨⟨_, hty⟩, htm⟩ := hlab
-    have Wcons : Ctx.SubstEq Δ (σ.cons ej.tm) (σ.cons (e'.subst σ)) (A :: Γ) :=
-      .cons W hA (hty.defeqDF htm)
-    refine hinst.2 ⟨ej.inp.T, ?_, hx.mono hΔ hin⟩
-    rw [Subst.one_comp]
-    exact hbe.stage hΓA hΔ Wcons (hbody ej hej)
-  | lower hle' _ ih => exact ih.mono hΔ hle'
-  | join _ _ _ ih₁ ih₂
-  obtain ⟨s, hws, hs, hle₁, hle₂⟩ := hdir ih₁ ih₂
-  exact hs.mono hΔ (TShape.join_le hΔ hle₁ hle₂)
 
 theorem sound_beta {Γ : List Term} {A B e e' : Term} {u : Bool}
     (hPe : e.Pinned (A :: Γ))
@@ -2622,7 +2564,6 @@ theorem sound_beta {Γ : List Term} {A B e e' : Term} {u : Bool}
   have hinst {m : TShape} : Interp Δ Γ (e.inst e') σ ρ m ↔
       ∃ x, Interp Δ (A :: Γ) e ((Subst.one e').comp σ) (ρ.push x) m ∧ Interp Δ Γ e' σ ρ x :=
     Interp.inst hΔ hΓ hA he' hbe hPe W hAdm ihe'dom hwρ
-  have hdir := dir_inst (b := e) hA he' hbe hPe hAdm hΓ ihe'dom
   constructor
   · intro h
     cases h with | bot => exact .bot | app hF hx hev hle
@@ -2630,7 +2571,11 @@ theorem sound_beta {Γ : List Term} {A B e e' : Term} {u : Bool}
     -- the function's λ-shape is covered by the rule's own graph, and
     -- the order makes its label the domain, so the lookup moves there
     have hev' := (hev.trans hΔ (hlelam.lam_decomp hΔ hwf (.refl hwf.2.2.1))).retype hlelam.lam_dom
-    exact (sound_beta_lookup hΓA hA hbe hΔ W hwf hbody hx hdir hinst hev').mono hΔ hle
+    refine (hinst.2 ⟨_, ?_, hx⟩).mono hΔ hle
+    rw [Subst.one_comp]
+    exact graph_lookup hΔ hA W hwρ ihedir
+      (fun h hm => hbe.stage hΓA hΔ (.cons (σ := σ.cons _) (σ' := σ.cons _) W hA h) hm)
+      hbody hx.wf he'σ (TyEq.refl hAσ) hev'
   intro h
   obtain ⟨n, s⟩ := m
   by_cases hb : s.IsBot

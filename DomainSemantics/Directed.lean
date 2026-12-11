@@ -116,6 +116,75 @@ its argument through `rawExtend ⟦A⟧` first.  Ours is `SoundDir` under a
 that is what keeps join-closure of a type's extension out of this
 proof. -/
 
+/-- **The graph combinator.**  Two graphs whose entries are approximants of
+one body family `u ↦ ⟦t⟧(σ.cons u)` are coherent with each other, lifted to
+any common level, provided the family is directed (`hdir`) and respects
+definitional equality of its index (`hresp`).
+
+This is the cross-pair argument of every binder's join, and the coherence
+of a graph of a family's values (`graph_coherent`): an entry pair with
+definitionally equal labels is moved to one substitution by `hresp`, both
+bodies are raised to the joined input, and `hdir` bounds them. -/
+theorem graph_cross {Γ Δ : List Term} {A t : Term} {σ ρ} {u : Bool} (hΔ : ⊢ Δ)
+    (hAty : Γ ⊢ A : .sort u) (W : Ctx.SubstEq Δ σ σ Γ) (hwρ : Valuation.WF Δ Γ ρ)
+    (hdir : SoundDir (A :: Γ) t)
+    (hresp : ∀ {a a' x m}, (Δ ⊢ a ≡ a' : A.subst σ) →
+      Interp Δ (A :: Γ) t (σ.cons a) (ρ.push x) m →
+      Interp Δ (A :: Γ) t (σ.cons a') (ρ.push x) m)
+    {n₁ n₂ k} (k₁ : n₁ ≤ k) (k₂ : n₂ ≤ k) {f₁ : ShapeFun n₁} {f₂ : ShapeFun n₂}
+    (hent₁ : ∀ e ∈ f₁, Shape.WF Δ e.inp) (hent₂ : ∀ e ∈ f₂, Shape.WF Δ e.inp)
+    (hbody₁ : ∀ e ∈ f₁, Interp Δ (A :: Γ) t (σ.cons e.tm) (ρ.push e.inp.T) e.out.T)
+    (hbody₂ : ∀ e ∈ f₂, Interp Δ (A :: Γ) t (σ.cons e.tm) (ρ.push e.inp.T) e.out.T) :
+    ShapeFun.Compat Shape.Compat Δ (A.subst σ)
+      (ShapeFun.lift (Shape.lift k) f₁) (ShapeFun.lift (Shape.lift k) f₂) := by
+  intro e he e' he' hlab hin
+  obtain ⟨a, ha, rfl⟩ := ShapeFun.mem_lift.1 he
+  obtain ⟨b, hb, rfl⟩ := ShapeFun.mem_lift.1 he'
+  -- the two inputs, read at the common level, and their join
+  have hwx₁ : TShape.WF Δ (Shape.T (a.inp.lift k)) := (Shape.lift_wf k₁).2 (hent₁ a ha)
+  have hwx₂ : TShape.WF Δ (Shape.T (b.inp.lift k)) := (Shape.lift_wf k₂).2 (hent₂ b hb)
+  have hcx : TShape.Compat Δ (Shape.T (a.inp.lift k)) (b.inp.lift k).T :=
+    TShape.Compat.T.2 hin
+  have hwxj := hwx₁.join hΔ hcx hwx₂
+  have ⟨hjx₁, hjx₂⟩ := TShape.le_join hΔ hwx₁ hwx₂ hcx
+  -- the label equation puts both bodies at one substitution
+  have heq : Δ ⊢ b.tm ≡ a.tm : A.subst σ := hlab.2.symm
+  have Wdiag : Ctx.SubstEq Δ (σ.cons a.tm) (σ.cons a.tm) (A :: Γ) :=
+    .cons W hAty heq.hasType.2
+  have hB₁ := (hbody₁ a ha).mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ,
+    (TShape.LE.le_lift hΔ (m := a.inp.T) k₁ (hent₁ a ha)).trans hΔ hjx₁⟩)
+  have hB₂ := (hresp heq (hbody₂ b hb)).mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ,
+    (TShape.LE.le_lift hΔ (m := b.inp.T) k₂ (hent₂ b hb)).trans hΔ hjx₂⟩)
+  obtain ⟨_, _, _, hs₁, hs₂⟩ := hdir hΔ Wdiag (hwρ.push hwxj) hB₁ hB₂
+  exact (TShape.Compat.def k₁ k₂).1 (.of_common_upper hΔ (by assumption) hs₁ hs₂)
+
+/-- **The lookup combinator.**  Looking a query up in a graph whose entries
+are approximants of one body family `u ↦ ⟦t⟧(σ.cons u)` gives an
+approximant of the family at the query, under the same two hypotheses as
+`graph_cross`: an entry is moved to the query by `hresp` along its label
+equation, and the lookup's joins are bounded by `hdir`. -/
+theorem graph_lookup {Γ Δ : List Term} {A t : Term} {σ ρ} {u : Bool} (hΔ : ⊢ Δ)
+    (hAty : Γ ⊢ A : .sort u) (W : Ctx.SubstEq Δ σ σ Γ) (hwρ : Valuation.WF Δ Γ ρ)
+    (hdir : SoundDir (A :: Γ) t)
+    (hresp : ∀ {a a' x m}, (Δ ⊢ a ≡ a' : A.subst σ) →
+      Interp Δ (A :: Γ) t (σ.cons a) (ρ.push x) m →
+      Interp Δ (A :: Γ) t (σ.cons a') (ρ.push x) m)
+    {n} {g : ShapeFun n}
+    (hbody : ∀ e ∈ g, Interp Δ (A :: Γ) t (σ.cons e.tm) (ρ.push e.inp.T) e.out.T)
+    {ty tm : Term} {x : TShape} (hx : TShape.WF Δ x)
+    (hq : Δ ⊢ tm : ty) (hty : TyEq Δ ty (A.subst σ)) {c : TShape}
+    (hc : TEvaluates Δ g ty tm x c) :
+    Interp Δ (A :: Γ) t (σ.cons tm) (ρ.push x) c := by
+  have Wtm : Ctx.SubstEq Δ (σ.cons tm) (σ.cons tm) (A :: Γ) := .cons W hAty (hty.defeqDF hq)
+  induction hc with
+  | bot => exact .bot
+  | @entry ej hej hlabj hin =>
+    obtain ⟨_, htmj⟩ := hlabj
+    exact (hresp (hty.defeqDF htmj) (hbody ej hej)).mono_val hΔ
+      (Valuation.LE.push.2 ⟨.refl hwρ, hin⟩)
+  | lower hle' _ ih => exact ih.mono hΔ hle'
+  | join _ _ _ ih₁ ih₂ => exact (hdir.join hΔ Wtm (hwρ.push hx) ih₁ ih₂).2
+
 /-- Directedness of a Π-type's interpretation: the `forallEDF` case of
 `IsDefEq.dir`. -/
 theorem sound_forallE_dir {Γ : List Term} {A B : Term} {u v : Bool}
@@ -166,38 +235,16 @@ theorem sound_forallE_dir {Γ : List Term} {A B : Term} {u v : Bool}
       TShape.Named Δ (Shape.T ((d₁.lift (max n₁ n₂)).join (d₂.lift (max n₁ n₂))))
         e.inp.T e.tm :=
     (hNV₂ e he).mono_r hΔ hled₂ hdjty
-  -- **the cross pairs**
+  -- **the cross pairs**, the body family respecting its index's equations
+  have hresp {a a' x m} (h : Δ ⊢ a ≡ a' : A.subst σ)
+      (hm : Interp Δ (A :: Γ) B (σ.cons a) (ρ.push x) m) :=
+    hB.stage hΓA hΔ (.cons (σ := σ.cons a) (σ' := σ.cons a') W hAty h) hm
   have hcross : ShapeFun.Compat Shape.Compat Δ (A.subst σ)
       (ShapeFun.lift (Shape.lift (max n₁ n₂)) g₁)
-      (ShapeFun.lift (Shape.lift (max n₁ n₂)) g₂) := by
-    intro e he e' he' hlab hin
-    obtain ⟨a, ha, rfl⟩ := ShapeFun.mem_lift.1 he
-    obtain ⟨b, hb, rfl⟩ := ShapeFun.mem_lift.1 he'
-    have hwa := hwf₁.2.2.2.1.1 a ha
-    have hwb := hwf₂.2.2.2.1.1 b hb
-    -- the two inputs, read at the common level, and their join
-    have hwx₁ : TShape.WF Δ (Shape.T (a.inp.lift (max n₁ n₂))) := (Shape.lift_wf k₁).2 hwa.2.2.1
-    have hwx₂ : TShape.WF Δ (Shape.T (b.inp.lift (max n₁ n₂))) := (Shape.lift_wf k₂).2 hwb.2.2.1
-    have hcx : TShape.Compat Δ (Shape.T (a.inp.lift (max n₁ n₂)))
-        (b.inp.lift (max n₁ n₂)).T := TShape.Compat.T.2 hin
-    have hwxj := hwx₁.join hΔ hcx hwx₂
-    have ⟨hjx₁, hjx₂⟩ := TShape.le_join hΔ hwx₁ hwx₂ hcx
-    -- the label equation, which is what puts the two bodies at one stage
-    have heq : Δ ⊢ b.tm ≡ a.tm : A.subst σ := hlab.2.symm
-    have Wcons : Ctx.SubstEq Δ (σ.cons b.tm)
-        (σ.cons a.tm) (A :: Γ) := .cons W hAty heq
-    have Wdiag : Ctx.SubstEq Δ (σ.cons a.tm)
-        (σ.cons a.tm) (A :: Γ) := .cons W hAty heq.hasType.2
-    -- the two bodies, at that one stage and above that one slot
-    have hb₁ := hbody₁ a ha
-    have hb₂0 := hbody₂ b hb
-    have hb₂ := hB.stage hΓA hΔ Wcons hb₂0
-    have hB₁ := hb₁.mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ,
-      (TShape.LE.le_lift hΔ (m := a.inp.T) k₁ hwa.2.2.1).trans hΔ hjx₁⟩)
-    have hB₂ := hb₂.mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ,
-      (TShape.LE.le_lift hΔ (m := b.inp.T) k₂ hwb.2.2.1).trans hΔ hjx₂⟩)
-    obtain ⟨_, _, _, hs₁, hs₂⟩ := ihBdir hΔ Wdiag (hwρ.push hwxj) hB₁ hB₂
-    exact (TShape.Compat.def k₁ k₂).1 (.of_common_upper hΔ (by assumption) hs₁ hs₂)
+      (ShapeFun.lift (Shape.lift (max n₁ n₂)) g₂) :=
+    graph_cross hΔ hAty W hwρ ihBdir hresp
+      k₁ k₂ (fun e he => (hwf₁.2.2.2.1.1 e he).2.2.1) (fun e he => (hwf₂.2.2.2.1.1 e he).2.2.1)
+      hbody₁ hbody₂
   -- the two Π-shapes are compatible, so their join is well formed
   obtain ⟨_, hAσ⟩ := hwf₁.1
   obtain ⟨_, hBσ⟩ := hwf₁.2.1
@@ -304,40 +351,16 @@ theorem sound_sigma_dir {Γ : List Term} {A B : Term} {u v : Bool}
       TShape.Named Δ (Shape.T ((d₁.lift (max n₁ n₂)).join (d₂.lift (max n₁ n₂))))
         e.inp.T e.tm :=
     (hNV₂ e he).mono_r hΔ hled₂ hdjty
-  -- **the cross pairs**
+  -- **the cross pairs**, the body family respecting its index's equations
+  have hresp {a a' x m} (h : Δ ⊢ a ≡ a' : A.subst σ)
+      (hm : Interp Δ (A :: Γ) B (σ.cons a) (ρ.push x) m) :=
+    hB.stage hΓA hΔ (.cons (σ := σ.cons a) (σ' := σ.cons a') W hAty h) hm
   have hcross : ShapeFun.Compat Shape.Compat Δ (A.subst σ)
       (ShapeFun.lift (.lift (max n₁ n₂)) g₁)
-      (ShapeFun.lift (.lift (max n₁ n₂)) g₂) := by
-    intro e he e' he' hlab hin
-    obtain ⟨a, ha, rfl⟩ := ShapeFun.mem_lift.1 he
-    obtain ⟨b, hb, rfl⟩ := ShapeFun.mem_lift.1 he'
-    have hwa := hwf₁.2.2.2.1.1 a ha
-    have hwb := hwf₂.2.2.2.1.1 b hb
-    -- the two inputs, read at the common level, and their join
-    have hwx₁ : TShape.WF Δ (Shape.T (a.inp.lift (max n₁ n₂))) :=
-      (Shape.lift_wf k₁).2 hwa.2.2.1
-    have hwx₂ : TShape.WF Δ (Shape.T (b.inp.lift (max n₁ n₂))) :=
-      (Shape.lift_wf k₂).2 hwb.2.2.1
-    have hcx : TShape.Compat Δ (Shape.T (a.inp.lift (max n₁ n₂)))
-        (b.inp.lift (max n₁ n₂)).T := TShape.Compat.T.2 hin
-    have hwxj := hwx₁.join hΔ hcx hwx₂
-    have ⟨hjx₁, hjx₂⟩ := TShape.le_join hΔ hwx₁ hwx₂ hcx
-    -- the label equation, which is what puts the two bodies at one stage
-    have heq : Δ ⊢ b.tm ≡ a.tm : A.subst σ := hlab.2.symm
-    have Wcons : Ctx.SubstEq Δ (σ.cons b.tm)
-        (σ.cons a.tm) (A :: Γ) := .cons W hAty heq
-    have Wdiag : Ctx.SubstEq Δ (σ.cons a.tm)
-        (σ.cons a.tm) (A :: Γ) := .cons W hAty heq.hasType.2
-    -- the two bodies, at that one stage and above that one slot
-    have hb₁ := hbody₁ a ha
-    have hb₂0 := hbody₂ b hb
-    have hb₂ := hB.stage hΓA hΔ Wcons hb₂0
-    have hB₁ := hb₁.mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ,
-      (TShape.LE.le_lift hΔ (m := a.inp.T) k₁ hwa.2.2.1).trans hΔ hjx₁⟩)
-    have hB₂ := hb₂.mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ,
-      (TShape.LE.le_lift hΔ (m := b.inp.T) k₂ hwb.2.2.1).trans hΔ hjx₂⟩)
-    obtain ⟨_, _, _, hs₁, hs₂⟩ := ihBdir hΔ Wdiag (hwρ.push hwxj) hB₁ hB₂
-    exact (TShape.Compat.def k₁ k₂).1 (.of_common_upper hΔ (by assumption) hs₁ hs₂)
+      (ShapeFun.lift (.lift (max n₁ n₂)) g₂) :=
+    graph_cross hΔ hAty W hwρ ihBdir hresp
+      k₁ k₂ (fun e he => (hwf₁.2.2.2.1.1 e he).2.2.1) (fun e he => (hwf₂.2.2.2.1.1 e he).2.2.1)
+      hbody₁ hbody₂
   -- the two Σ-shapes are compatible, so their join is well formed
   obtain ⟨_, hAσ⟩ := hwf₁.1
   obtain ⟨_, hBσ⟩ := hwf₁.2.1
@@ -417,39 +440,16 @@ theorem sound_lam_dir {Γ : List Term} {A B b : Term} {u : Bool}
     (hNV₂ e he).mono_r hΔ hled₂ hdjty
   -- **the cross pairs**: the body at the join of two entries' inputs, a
   -- valuation that is well formed but not admissible
+  -- **the cross pairs**, the body family respecting its index's equations
+  have hresp {a a' x m} (h : Δ ⊢ a ≡ a' : A.subst σ)
+      (hm : Interp Δ (A :: Γ) b (σ.cons a) (ρ.push x) m) :=
+    hb.stage hΓA hΔ (.cons (σ := σ.cons a) (σ' := σ.cons a') W hAty h) hm
   have hcross : ShapeFun.Compat Shape.Compat Δ (A.subst σ)
       (ShapeFun.lift (.lift (max n₁ n₂)) g₁)
-      (ShapeFun.lift (.lift (max n₁ n₂)) g₂) := by
-    intro e he e' he' hlab hin
-    obtain ⟨a, ha, rfl⟩ := ShapeFun.mem_lift.1 he
-    obtain ⟨c, hc, rfl⟩ := ShapeFun.mem_lift.1 he'
-    have hwa := hwf₁.2.2.1.1 a ha
-    have hwc := hwf₂.2.2.1.1 c hc
-    have hwx₁ : TShape.WF Δ (Shape.T (a.inp.lift (max n₁ n₂))) :=
-      (Shape.lift_wf k₁).2 hwa.2.2.1
-    have hwx₂ : TShape.WF Δ (Shape.T (c.inp.lift (max n₁ n₂))) :=
-      (Shape.lift_wf k₂).2 hwc.2.2.1
-    have hcx : TShape.Compat Δ (Shape.T (a.inp.lift (max n₁ n₂)))
-        (c.inp.lift (max n₁ n₂)).T := TShape.Compat.T.2 hin
-    have hwxj := hwx₁.join hΔ hcx hwx₂
-    have ⟨hjx₁, hjx₂⟩ := TShape.le_join hΔ hwx₁ hwx₂ hcx
-    -- the label equation, which puts the two bodies at one stage.  It is
-    -- read at the domain label, the graph's type: this is what the
-    -- λ-shape's label buys, and it holds at this non-admissible stage
-    have heq : Δ ⊢ c.tm ≡ a.tm : A.subst σ := hlab.2.symm
-    have Wcons : Ctx.SubstEq Δ (σ.cons c.tm)
-        (σ.cons a.tm) (A :: Γ) := .cons W hAty heq
-    have Wdiag : Ctx.SubstEq Δ (σ.cons a.tm)
-        (σ.cons a.tm) (A :: Γ) := .cons W hAty heq.hasType.2
-    have hb₁ := hbody₁ a ha
-    have hb₂0 := hbody₂ c hc
-    have hb₂ := hb.stage hΓA hΔ Wcons hb₂0
-    have hB₁ := hb₁.mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ,
-      (TShape.LE.le_lift hΔ (m := a.inp.T) k₁ hwa.2.2.1).trans hΔ hjx₁⟩)
-    have hB₂ := hb₂.mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ,
-      (TShape.LE.le_lift hΔ (m := c.inp.T) k₂ hwc.2.2.1).trans hΔ hjx₂⟩)
-    obtain ⟨_, _, _, hs₁, hs₂⟩ := ihbdir hΔ Wdiag (hwρ.push hwxj) hB₁ hB₂
-    exact (TShape.Compat.def k₁ k₂).1 (.of_common_upper hΔ (by assumption) hs₁ hs₂)
+      (ShapeFun.lift (.lift (max n₁ n₂)) g₂) :=
+    graph_cross hΔ hAty W hwρ ihbdir hresp
+      k₁ k₂ (fun e he => (hwf₁.2.2.1.1 e he).2.2.1) (fun e he => (hwf₂.2.2.1.1 e he).2.2.1)
+      hbody₁ hbody₂
   -- the two λ-shapes are compatible, so their join is well formed
   have hcS : Shape.Compat (n := max n₁ n₂ + 1) Δ
       (.lam (A.subst σ) (ShapeFun.lift (.lift (max n₁ n₂)) g₁))
