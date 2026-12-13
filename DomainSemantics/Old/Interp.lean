@@ -643,9 +643,6 @@ kept as an index because it is where those premises belong if they are
 ever wanted back, and because it documents which context each
 subderivation is about. -/
 
-theorem Subst.lift_l_cons : (lift_l l σ).cons e = lift_l l.cons (σ.cons e) := by
-  funext i; cases i <;> rfl
-
 theorem ShapeInterp.weak' {Δ : List Term} {Γ t σ' ρ m l} (hΓ : ⊢ Γ)
     (H : ShapeInterp Δ Γ t (σ'.lift_l l) ρ m)
     {Γ' ρ'} (WΓ : Ctx.Lift' l Γ Γ') (hρ : ∀ i, ρ i = ρ' (l.liftVar i)) :

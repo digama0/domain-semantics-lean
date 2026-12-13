@@ -154,6 +154,9 @@ def Subst.lift_l (ρ : Lift) (σ : Subst) : Subst := fun x => σ (ρ.liftVar x)
 
 theorem Subst.tail_eq_lift_l {σ : Subst} : σ.tail = σ.lift_l Lift.refl.skip := rfl
 
+theorem Subst.lift_l_cons : (lift_l l σ).cons e = lift_l l.cons (σ.cons e) := by
+  funext i; cases i <;> rfl
+
 theorem Subst.lift_l_lift {σ : Subst} {ρ} : (σ.lift_l ρ).lift = σ.lift.lift_l ρ.cons := by
   funext i; cases i <;> simp! [lift_l]
 

@@ -31,10 +31,7 @@ def Env.cons (ρ : Env) (w : Token) : Env
 /-- Read an environment along a lift. -/
 def Env.lift_l (l : Lift) (ρ : Env) : Env := fun i => ρ (l.liftVar i)
 
-theorem Env.lift_l_cons {ρ : Env} : (ρ.cons w).lift_l l.cons = (ρ.lift_l l).cons w :=
-  funext fun | 0 | _+1 => rfl
-
-theorem Subst.lift_l_cons {σ : Subst} : (σ.cons u).lift_l l.cons = (σ.lift_l l).cons u :=
+theorem Env.lift_l_cons {ρ : Env} : (ρ.lift_l l).cons w = (ρ.cons w).lift_l l.cons :=
   funext fun | 0 | _+1 => rfl
 
 /-- Environments are ordered pointwise. -/
@@ -271,7 +268,7 @@ theorem lift'_of (h : Interp Δ (σ.lift_l l) (ρ.lift_l l) e x) : Interp Δ σ 
   generalize hσ : σ.lift_l l = σ' at h
   generalize hρ : ρ.lift_l l = ρ' at h
   induction h generalizing σ ρ l with
-    (subst hσ hρ; try simp only [Subst.lift_l_lift, ← Subst.lift_l_cons, ← subst_lift'] at *)
+    (subst hσ hρ; try simp only [Subst.lift_l_lift, Subst.lift_l_cons, ← subst_lift'] at *)
   | bot => exact .bot
   | join _ _ hx hy ih₁ ih₂ => exact .join (ih₁ rfl rfl) (ih₂ rfl rfl) hx hy
   | bvar h => exact .bvar h
@@ -295,25 +292,25 @@ theorem lift'_of (h : Interp Δ (σ.lift_l l) (ρ.lift_l l) e x) : Interp Δ σ 
   | snd _ ih => exact .snd (ih rfl rfl)
   | app _ _ ihf iha => exact .app (ihf rfl rfl) (iha rfl rfl)
   | lam s _ hu hw _ hy ihA ihb =>
-    exact .lam s (ihA rfl rfl) hu hw (ihb rfl Env.lift_l_cons) hy
+    exact .lam s (ihA rfl rfl) hu hw (ihb rfl Env.lift_l_cons.symm) hy
   | forallE_accept s _ hu _ hv e ihA ihB =>
-    exact .forallE_accept s (ihA rfl rfl) hu (ihB rfl Env.lift_l_cons) hv e
+    exact .forallE_accept s (ihA rfl rfl) hu (ihB rfl Env.lift_l_cons.symm) hv e
   | sigma_accept s _ hu _ hv e ihA ihB =>
-    exact .sigma_accept s (ihA rfl rfl) hu (ihB rfl Env.lift_l_cons) hv e
+    exact .sigma_accept s (ihA rfl rfl) hu (ihB rfl Env.lift_l_cons.symm) hv e
   | natCase_zero _ he _ ihM iha => exact .natCase_zero (ihM rfl rfl) he (iha rfl rfl)
   | natCase_succ _ _ he _ hn _ ihM ihw ihT ihb =>
     exact .natCase_succ (ihM rfl rfl) (ihw rfl rfl) he (ihT rfl rfl) hn
-      (ihb rfl Env.lift_l_cons)
+      (ihb rfl Env.lift_l_cons.symm)
   | Y _ hw _ _ ihA ihY ihb =>
-    exact .Y (ihA rfl rfl) hw (ihY rfl rfl) (ihb rfl Env.lift_l_cons)
+    exact .Y (ihA rfl rfl) hw (ihY rfl rfl) (ihb rfl Env.lift_l_cons.symm)
   | tr _ _ _ hw hyw ihX ihb ihC =>
-    exact .tr (ihX rfl rfl) (ihb rfl rfl) (ihC rfl Env.lift_l_cons) hw hyw
+    exact .tr (ihX rfl rfl) (ihb rfl rfl) (ihC rfl Env.lift_l_cons.symm) hw hyw
 
 set_option hygiene false in
 /-- Invert the term `e.lift' l` at a generator, and read the keys at the renamed substitution. -/
 local macro "unlift" : tactic => `(tactic|
   ((cases e <;> cases he) <;>
-    try simp only [subst_lift', ← Subst.lift_l_lift, Subst.lift_l_cons] at *))
+    try simp only [subst_lift', ← Subst.lift_l_lift, ← Subst.lift_l_cons] at *))
 
 /-- Renaming, from the lifted term to the renamed environment. -/
 theorem of_lift' (h : Interp Δ σ ρ (e.lift' l) x) : Interp Δ (σ.lift_l l) (ρ.lift_l l) e x := by
@@ -321,7 +318,7 @@ theorem of_lift' (h : Interp Δ σ ρ (e.lift' l) x) : Interp Δ (σ.lift_l l) (
   have body {l : Lift} {σ : Subst} {ρ : Env} {b u w y} (ih : ∀ {e l'}, e.lift' l' = b.lift' l.cons →
       Interp Δ ((σ.cons u).lift_l l') ((ρ.cons w).lift_l l') e y) :
       Interp Δ ((σ.lift_l l).cons u) ((ρ.lift_l l).cons w) b y := by
-    simpa only [Subst.lift_l_cons, Env.lift_l_cons] using ih rfl
+    simpa only [← Subst.lift_l_cons, ← Env.lift_l_cons] using ih rfl
   induction h generalizing e l with
   | bot => exact .bot
   | join _ _ hx hy ih₁ ih₂ => exact .join (ih₁ he) (ih₂ he) hx hy
