@@ -13,9 +13,10 @@ theorem binder_subst (hΔ : ⊢ Δ) (W : Ctx.SubstEq Δ σ σ' Γ) (hA : Γ ⊢ 
     A.subst σ::Δ ⊢ B.subst σ.lift ≡ B'.subst σ'.lift : .sort v ∧
     A'.subst σ'::Δ ⊢ B.subst σ.lift ≡ B'.subst σ'.lift : .sort v := by
   have hA₁ := hA.subst' hΔ W
-  refine ⟨hA₁, hB.subst' (Γ₀ := _ :: Δ) ⟨hΔ, _, hA₁.hasType.1⟩ (W.lift hA.hasType.1 hA₁.hasType.1), ?_⟩
-  exact hB'.subst' (Γ₀ := _ :: Δ) ⟨hΔ, _, hA₁.hasType.2⟩ <|
-    W.lift_at hA.hasType.2 hA₁.hasType.2 (hA.substEq' hΔ W).2.1
+  refine ⟨hA₁, ?_, ?_⟩
+  · exact hB.subst' (Γ₀ := _ :: Δ) ⟨hΔ, _, hA₁.hasType.1⟩ (W.lift hA.hasType.1 hA₁.hasType.1)
+  · exact hB'.subst' (Γ₀ := _ :: Δ) ⟨hΔ, _, hA₁.hasType.2⟩ <|
+      W.lift_at hA.hasType.2 hA₁.hasType.2 (hA.substEq' hΔ W).2.1
 
 /-- One direction of the agreement of two Π-types. -/
 theorem Interp.forallE_of (hA : Γ ⊢ A ≡ A' : .sort u) (hB : A::Γ ⊢ B ≡ B' : .sort v)
