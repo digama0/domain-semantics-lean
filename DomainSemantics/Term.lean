@@ -221,6 +221,11 @@ theorem lift_subst {e : Term} : e.lift.subst σ = e.subst σ.tail := by
 theorem lift_subst_cons {e : Term} : e.lift.subst (σ.cons t) = e.subst σ := by
   rw [lift_subst, Subst.tail_cons]
 
+/-- Composing with a lifted substitution, under an extended stage. -/
+theorem Subst.lift_comp_cons {θ σ : Subst} {e : Term} :
+    θ.lift.comp (σ.cons e) = (θ.comp σ).cons e := by
+  funext i; cases i <;> [rfl; exact lift_subst_cons]
+
 /-- Instantiate the outermost bound variable of `e` with `a` — i.e. the
 β-redex substitution `e[a/0]`. Implemented as `e.subst (.one a)`. -/
 def Term.inst (e a : Term) : Term := e.subst (.one a)

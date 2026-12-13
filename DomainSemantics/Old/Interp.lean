@@ -730,11 +730,6 @@ theorem ShapeInterp.weak' {Δ : List Term} {Γ t σ' ρ m l} (hΓ : ⊢ Γ)
     · simpa only [subst_lift', Subst.lift_l_cons] using hslotc
     · simpa only [← subst_lift'] using hH hr
 
-/-- Composing with a lifted substitution, under an extended stage. -/
-theorem Subst.lift_comp_cons {θ σ : Subst} {e : Term} :
-    θ.lift.comp (σ.cons e) = (θ.comp σ).cons e := by
-  funext i; cases i with | zero => rfl | succ i => exact lift_subst_cons
-
 /-- **Substitution in the term, the constructive direction.**  An
 approximant of `t` at the composed stage, under a valuation whose slots
 approximate the `θ i`, is an approximant of `t[θ]`.  `popl27`'s
