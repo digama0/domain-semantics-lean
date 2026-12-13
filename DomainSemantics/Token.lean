@@ -6,7 +6,7 @@ The finite pieces of information of the observation model
 (`gluing-model/observations.tex`, Section 2), over the syntax of `Term.lean`.
 
 * `Label` is the syntax a head records, one constructor per type former with
-  a head and per constructor of `nat`; `Label.Equiv` compares labels
+  a head, per constructor of `nat`, and for `refl`; `Label.Equiv` compares labels
   componentwise up to judgemental equality.
 * `Same` compares keys `(A, t)`: judgementally equal types and terms.
 * `Token` has the atomic tokens (heads, acceptances, the projections `left`
@@ -34,7 +34,7 @@ variable {Γ : List Term}
 /-! ## Labels and keys -/
 
 /-- The syntax a head token records: a type former with its components, or a
-constructor of `nat`. The universes have no label; they are told apart by
+constructor of `nat`, or `refl`. The universes have no label; they are told apart by
 what they accept. -/
 inductive Label where
   | forallE (A B : Term)
@@ -44,12 +44,13 @@ inductive Label where
   | nat
   | zero
   | succ
+  | refl
 
 /-- A label is well formed when its components are well typed. -/
 def Label.WF (Γ : List Term) : Label → Prop
   | .forallE A B | .sigma A B => (∃ u, Γ ⊢ A : .sort u) ∧ ∃ v, A::Γ ⊢ B : .sort v
   | .id _ A a b => (∃ u, Γ ⊢ A : .sort u) ∧ Γ ⊢ a : A ∧ Γ ⊢ b : A
-  | .unit _ | .nat | .zero | .succ => True
+  | .unit _ | .nat | .zero | .succ | .refl => True
 
 /-- Labels are equivalent when they are the same well-formed label, or have the
 same former and judgementally equal components. -/
