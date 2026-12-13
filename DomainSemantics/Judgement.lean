@@ -6,8 +6,8 @@ Admissible valuations and the semantic judgements (`observations.tex`, Definitio
 6.3). An admissible valuation of `Γ` at the stage `Δ` is a substitution `σ` typing `Γ` at `Δ`
 and a token valuation `ρ` whose tokens realize the substituted variables. Two terms agree
 (`SoundEq`) when they have the same observations at definitionally equal admissible
-substitutions, and a term is semantically typed (`SoundTy`) when each of its observations is
-below one of its observations that realizes it.
+substitutions (the diagonal `σ₂ = σ` included), and a term is semantically typed (`SoundTy`)
+when each of its observations is below one of its observations that realizes it.
 
 The syntax has one sort of terms, so the note's three semantic judgements become one: `Sound Γ t
 t' A` is agreement of `t` and `t'` and semantic typing of `t` (of `t'` too, by
@@ -25,10 +25,6 @@ structure Adm (Δ Γ : List Term) (σ : Subst) (ρ : Valuation) : Prop where
   wf : ρ.WF Δ
   lookupCanon : ∀ {i A}, Lookup Γ i A → ∃ T, Interp Δ σ ρ A T ∧ HasType Δ (σ i) (A.subst σ) (ρ i) T
 
-/-- The two terms have the same observations at every admissible valuation. -/
-def SoundEqAt (Γ : List Term) (t t' : Term) : Prop :=
-  ∀ {{Δ σ ρ}}, Adm Δ Γ σ ρ → ∀ {x}, Interp Δ σ ρ t x ↔ Interp Δ σ ρ t' x
-
 /-- Agreement: the two terms have the same observations at definitionally equal admissible
 substitutions. -/
 def SoundEq (Γ : List Term) (t t' : Term) : Prop :=
@@ -42,8 +38,6 @@ def SoundTy (Γ : List Term) (t A : Term) : Prop :=
     ∃ y T, Interp Δ σ ρ t y ∧ Token.LE Δ x y ∧ Interp Δ σ ρ A T ∧
       HasType Δ (t.subst σ) (A.subst σ) y T
 
-theorem SoundEq.diag (h : SoundEq Γ t t') : SoundEqAt Γ t t' := fun _ _ _ hA => h hA hA hA.stage
-
 theorem SoundEq.symm (h : SoundEq Γ t t') : SoundEq Γ t' t :=
   fun _ _ _ _ hA hA₂ W _ => (h hA₂ hA (W.symm hA.ctx)).symm
 
@@ -51,12 +45,12 @@ theorem SoundEq.trans (h : SoundEq Γ t t') (h' : SoundEq Γ t' t'') : SoundEq �
   fun _ _ _ _ hA hA₂ W _ => (h hA hA hA.stage).trans (h' hA hA₂ W)
 
 /-- Semantic typing moves along agreement of definitionally equal terms. -/
-theorem SoundTy.of_eq (hΓ : ⊢ Γ) (hs : Γ ⊢ t ≡ t' : A) (he : SoundEqAt Γ t t')
+theorem SoundTy.of_eq (hΓ : ⊢ Γ) (hs : Γ ⊢ t ≡ t' : A) (he : SoundEq Γ t t')
     (h : SoundTy Γ t A) : SoundTy Γ t' A := fun _ _ _ hA _ hx => by
-  have ⟨y, T, hy, hxy, hT, hyT⟩ := h hA ((he hA).2 hx)
+  have ⟨y, T, hy, hxy, hT, hyT⟩ := h hA ((he hA hA hA.stage).2 hx)
   have ⟨_, hAty⟩ := hs.isType hΓ
   have s : Same _ _ _ _ _ := ⟨(hs.subst hA.ctx hA.stage).symm, _, hAty.subst hA.ctx hA.stage⟩
-  exact ⟨y, T, (he hA).1 hy, hxy, hT, hyT.move hA.ctx s⟩
+  exact ⟨y, T, (he hA hA hA.stage).1 hy, hxy, hT, hyT.move hA.ctx s⟩
 
 /-- The semantic judgement: `t` and `t'` agree, and `t` is semantically typed. -/
 structure Sound (Γ : List Term) (t t' A : Term) : Prop where
