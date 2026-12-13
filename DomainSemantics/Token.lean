@@ -18,9 +18,10 @@ The finite pieces of information of the observation model
   It is a separate judgement, not part of the type.
 * `Below` is the order, given in cut-free form: a join is below a token when
   both parts are, an atomic token is below a join when it is below one part,
-  and atomic tokens compare constructor by constructor. Reflexivity and
-  transitivity are theorems (`Below.refl`, `Below.trans`), so it is the least
-  preorder with these rules.
+  and atomic tokens compare constructor by constructor. Reflexivity (on
+  well-formed tokens) and transitivity are theorems (`Below.refl`,
+  `Below.trans`), so on well-formed tokens it is the least preorder with
+  these rules.
 
 The main lemmas are primality of atomic tokens (`Below.atomic_join`) and
 that a well-formed token is below `bot` only if it is `bot`
@@ -49,7 +50,7 @@ def Label.WF (Γ : List Term) : Label → Prop
 /-- Labels are equivalent when they are identical, or have the same former
 and judgementally equal components. -/
 inductive Label.Equiv (Γ : List Term) : Label → Label → Prop where
-  | refl : Label.Equiv Γ l l
+  | refl : Label.WF Γ l → Label.Equiv Γ l l
   | forallE : Γ ⊢ A ≡ A' : .sort u → A::Γ ⊢ B ≡ B' : .sort v →
     Label.Equiv Γ (.forallE A B) (.forallE A' B')
   | sigma : Γ ⊢ A ≡ A' : .sort u → A::Γ ⊢ B ≡ B' : .sort v →
@@ -57,34 +58,31 @@ inductive Label.Equiv (Γ : List Term) : Label → Label → Prop where
   | id : Γ ⊢ A ≡ A' : .sort u → Γ ⊢ a ≡ a' : A → Γ ⊢ b ≡ b' : A →
     Label.Equiv Γ (.id r A a b) (.id r A' a' b')
 
-/-- Keys `(A, t)` are the same when identical, or when the types and the
-terms are judgementally equal. -/
-inductive Same (Γ : List Term) : Term → Term → Term → Term → Prop where
-  | refl : Same Γ A t A t
-  | eq : Γ ⊢ A ≡ B : .sort s → Γ ⊢ t ≡ u : A → Same Γ A t B u
+/-- Keys `(A, t)` are the same when the types and the terms are judgementally
+equal. -/
+def Same (Γ : List Term) (A t B u : Term) : Prop :=
+  Γ ⊢ t ≡ u : A ∧ ∃ s, Γ ⊢ A ≡ B : .sort s
 
 section
 variable {Γ : List Term}
 
+theorem Same.refl (hΓ : ⊢ Γ) (ht : Γ ⊢ t : A) : Same Γ A t A t := ⟨ht, ht.isType hΓ⟩
+
 theorem Same.symm : Same Γ A t B u → Same Γ B u A t
-  | .refl => .refl
-  | .eq hA ht => .eq hA.symm (.defeqDF hA ht.symm)
+  | ⟨ht, _, hA⟩ => ⟨.defeqDF hA ht.symm, _, hA.symm⟩
 
 theorem Same.trans : Same Γ A t B u → Same Γ B u C v → Same Γ A t C v
-  | .refl, h => h
-  | .eq hA ht, .refl => .eq hA ht
-  | .eq hA ht, .eq hB hu => .eq (.trans' hA hB) (ht.trans (.defeqDF hA.symm hu))
+  | ⟨ht, _, hA⟩, ⟨hu, _, hB⟩ => ⟨ht.trans (.defeqDF hA.symm hu), _, .trans' hA hB⟩
 
 theorem Label.Equiv.symm (hΓ : ⊢ Γ) : Label.Equiv Γ l l' → Label.Equiv Γ l' l
-  | .refl => .refl
+  | .refl h => .refl h
   | .forallE hA hB => .forallE hA.symm (IsDefEq.defeqDF_l hΓ hA hB.symm)
   | .sigma hA hB => .sigma hA.symm (IsDefEq.defeqDF_l hΓ hA hB.symm)
   | .id hA ha hb => .id hA.symm (.defeqDF hA ha.symm) (.defeqDF hA hb.symm)
 
 theorem Label.Equiv.trans (hΓ : ⊢ Γ) :
     Label.Equiv Γ l₁ l₂ → Label.Equiv Γ l₂ l₃ → Label.Equiv Γ l₁ l₃
-  | .refl, h => h
-  | h, .refl => h
+  | .refl _, h | h, .refl _ => h
   | .forallE hA hB, .forallE hA' hB' =>
     .forallE (.trans' hA hA') (.trans' hB (IsDefEq.defeqDF_l hΓ hA.symm hB'))
   | .sigma hA hB, .sigma hA' hB' =>
@@ -176,16 +174,17 @@ def Token.Equiv (Γ : List Term) (x y : Token) : Prop := Below Γ x y ∧ Below 
 namespace Below
 variable {Γ : List Term}
 
-@[refl] theorem refl : ∀ x, Below Γ x x
-  | .head _ => .head .refl
-  | .accept .. => .accept .refl (refl _) (refl _)
-  | .left x => .left (refl x)
-  | .right x => .right (refl x)
-  | .row .. => .row .refl (refl _) (refl _)
-  | .zero => .zero
-  | .succ .. => .succ .refl (refl _)
-  | .bot => .bot
-  | .join x y => .join (.inl (refl x)) (.inr (refl y))
+theorem refl (hΓ : ⊢ Γ) (hx : x.WF Γ) : Below Γ x x := by
+  induction hx with
+  | head h => exact .head (.refl h)
+  | accept ht _ ih => exact .accept (.refl hΓ ht) ih ih
+  | left _ _ ih => exact .left ih
+  | right _ _ ih => exact .right ih
+  | row ht _ _ _ ih₁ ih₂ => exact .row (.refl hΓ ht) ih₁ ih₂
+  | zero => exact .zero
+  | succ hn _ ih => exact .succ (.refl hΓ hn) ih
+  | bot => exact .bot
+  | join _ _ _ _ ih₁ ih₂ => exact .join (.inl ih₁) (.inr ih₂)
 
 theorem join_inv (h : Below Γ (.join x y) z) : Below Γ x z ∧ Below Γ y z := by
   generalize e : Token.join x y = w at h
@@ -375,7 +374,7 @@ theorem WF.sup (hx : x.WF Γ) (hy : y.WF Γ) : (Token.sup x y).WF Γ := by
 theorem sup_eq_bot : sup x y = bot ↔ x = bot ∧ y = bot := by
   cases x <;> cases y <;> simp [sup]
 
-theorem Equiv.refl (x : Token) : Equiv Γ x x := ⟨.refl x, .refl x⟩
+theorem Equiv.refl (hΓ : ⊢ Γ) (hx : x.WF Γ) : Equiv Γ x x := ⟨.refl hΓ hx, .refl hΓ hx⟩
 
 theorem Equiv.symm (h : Equiv Γ x y) : Equiv Γ y x := ⟨h.2, h.1⟩
 
@@ -387,19 +386,19 @@ end Token
 namespace Below
 variable {Γ : List Term}
 
-theorem le_sup_left : Below Γ x (Token.sup x y) := by
+theorem le_sup_left (hΓ : ⊢ Γ) (hx : x.WF Γ) : Below Γ x (Token.sup x y) := by
   by_cases ex : x = .bot
   · subst ex; exact .bot
   by_cases ey : y = .bot
-  · subst ey; rw [Token.sup_bot_right]
-  rw [Token.sup_of_ne ex ey]; exact .inl (.refl x)
+  · subst ey; rw [Token.sup_bot_right]; exact .refl hΓ hx
+  rw [Token.sup_of_ne ex ey]; exact .inl (.refl hΓ hx)
 
-theorem le_sup_right : Below Γ y (Token.sup x y) := by
+theorem le_sup_right (hΓ : ⊢ Γ) (hy : y.WF Γ) : Below Γ y (Token.sup x y) := by
   by_cases ex : x = .bot
-  · subst ex; exact .refl y
+  · subst ex; exact .refl hΓ hy
   by_cases ey : y = .bot
   · subst ey; exact .bot
-  rw [Token.sup_of_ne ex ey]; exact .inr (.refl y)
+  rw [Token.sup_of_ne ex ey]; exact .inr (.refl hΓ hy)
 
 theorem sup_le (hx : Below Γ x z) (hy : Below Γ y z) : Below Γ (Token.sup x y) z := by
   by_cases ex : x = .bot
