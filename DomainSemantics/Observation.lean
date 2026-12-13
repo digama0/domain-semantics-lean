@@ -2,8 +2,8 @@ import DomainSemantics.Token
 
 /-! # The interpretation
 
-`Interp Δ σ ν e x` says that the token `x` is an observation of the term `e` at the stage `Δ`,
-under the substitution `σ` (from the context of `e` to `Δ`) and the token environment `ν`
+`Interp Δ σ ρ e x` says that the token `x` is an observation of the term `e` at the stage `Δ`,
+under the substitution `σ` (from the context of `e` to `Δ`) and the token environment `ρ`
 (`observations.tex`, Definition 4.1). The interpretation of `e` is an ideal of tokens, and the
 relation presents it the way `Token.LE` presents the order: `bot` and `join` are constructors,
 and every other constructor is a generator with the case of `LE` below it inlined. Heads
@@ -24,9 +24,9 @@ namespace DomainSemantics
 def Env := Nat → Token
 
 /-- Extend an environment by a token for the new variable `0`. -/
-def Env.cons (ν : Env) (w : Token) : Env
+def Env.cons (ρ : Env) (w : Token) : Env
   | 0 => w
-  | i+1 => ν i
+  | i+1 => ρ i
 
 namespace Token
 
@@ -51,81 +51,81 @@ open Token
 
 variable {Δ : List Term}
 
-/-- `Interp Δ σ ν e x`: the token `x` is an observation of `e` at the stage `Δ`, under the
-substitution `σ` and the token environment `ν`. -/
+/-- `Interp Δ σ ρ e x`: the token `x` is an observation of `e` at the stage `Δ`, under the
+substitution `σ` and the token environment `ρ`. -/
 inductive Interp (Δ : List Term) : Subst → Env → Term → Token → Prop where
-  | bot : Interp Δ σ ν e .bot
-  | join : Interp Δ σ ν e x → Interp Δ σ ν e y → x ≠ .bot → y ≠ .bot →
-    Interp Δ σ ν e (.join x y)
-  | bvar : Token.LE Δ x (ν i) → Interp Δ σ ν (.bvar i) x
+  | bot : Interp Δ σ ρ e .bot
+  | join : Interp Δ σ ρ e x → Interp Δ σ ρ e y → x ≠ .bot → y ≠ .bot →
+    Interp Δ σ ρ e (.join x y)
+  | bvar : Token.LE Δ x (ρ i) → Interp Δ σ ρ (.bvar i) x
   /-- `Type` accepts every token. -/
-  | type : Same Δ D t' .type t → y.WF Δ → Interp Δ σ ν .type (.accept D t' y)
+  | type : Same Δ D t' .type t → y.WF Δ → Interp Δ σ ρ .type (.accept D t' y)
   /-- `Prop` accepts the codes that accept nothing. -/
-  | prop : Same Δ D t' .prop t → y.WF Δ → y.NoAccept → Interp Δ σ ν .prop (.accept D t' y)
-  | unit : Label.Equiv Δ l (.unit r) → Interp Δ σ ν (.unit r) (.head l)
-  | nat : Label.Equiv Δ l .nat → Interp Δ σ ν .nat (.head l)
+  | prop : Same Δ D t' .prop t → y.WF Δ → y.NoAccept → Interp Δ σ ρ .prop (.accept D t' y)
+  | unit : Label.Equiv Δ l (.unit r) → Interp Δ σ ρ (.unit r) (.head l)
+  | nat : Label.Equiv Δ l .nat → Interp Δ σ ρ .nat (.head l)
   | nat_zero : Same Δ D t' .nat .zero → Token.Equiv Δ y (.head .zero) →
-    Interp Δ σ ν .nat (.accept D t' y)
+    Interp Δ σ ρ .nat (.accept D t' y)
   /-- `nat` accepts a successor at `succ n` when the predecessor realizes `n`. -/
-  | nat_succ : Same Δ D t' .nat (.succ n) → Interp Δ σ ν .nat T → HasType Δ n .nat w T →
-    Token.Equiv Δ y (sup (.head .succ) (lefts w)) → Interp Δ σ ν .nat (.accept D t' y)
-  | zero : Label.Equiv Δ l .zero → Interp Δ σ ν .zero (.head l)
-  | succ : Label.Equiv Δ l .succ → Interp Δ σ ν (.succ n) (.head l)
-  | succ_left : Interp Δ σ ν n x → x.Atomic → Interp Δ σ ν (.succ n) (.left x)
+  | nat_succ : Same Δ D t' .nat (.succ n) → Interp Δ σ ρ .nat T → HasType Δ n .nat w T →
+    Token.Equiv Δ y (sup (.head .succ) (lefts w)) → Interp Δ σ ρ .nat (.accept D t' y)
+  | zero : Label.Equiv Δ l .zero → Interp Δ σ ρ .zero (.head l)
+  | succ : Label.Equiv Δ l .succ → Interp Δ σ ρ (.succ n) (.head l)
+  | succ_left : Interp Δ σ ρ n x → x.Atomic → Interp Δ σ ρ (.succ n) (.left x)
   /-- Application looks up the rows of the function at the argument. -/
-  | app : Interp Δ σ ν f (.row D (a.subst σ) w y) → Interp Δ σ ν a w → Interp Δ σ ν (.app f a) y
+  | app : Interp Δ σ ρ f (.row D (a.subst σ) w y) → Interp Δ σ ρ a w → Interp Δ σ ρ (.app f a) y
   /-- A row of `λ` at an argument `u` whose input realizes `u`, or a larger input. -/
-  | lam : Same Δ D u' (A.subst σ) u → Interp Δ σ ν A T → HasType Δ u (A.subst σ) w T →
-    Token.LE Δ w w' → Interp Δ (σ.cons u) (ν.cons w) b y → y.Atomic →
-    Interp Δ σ ν (.lam A b) (.row D u' w' y)
+  | lam : Same Δ D u' (A.subst σ) u → Interp Δ σ ρ A T → HasType Δ u (A.subst σ) w T →
+    Token.LE Δ w w' → Interp Δ (σ.cons u) (ρ.cons w) b y → y.Atomic →
+    Interp Δ σ ρ (.lam A b) (.row D u' w' y)
   | forallE : Label.Equiv Δ l (.forallE (A.subst σ) (B.subst σ.lift)) →
-    Interp Δ σ ν (.forallE A B) (.head l)
+    Interp Δ σ ρ (.forallE A B) (.head l)
   /-- A Π-type accepts a row whose input realizes its argument and whose output realizes the
   application. -/
   | forallE_accept : Same Δ D f' (.forallE (A.subst σ) (B.subst σ.lift)) f →
-    Interp Δ σ ν A T → HasType Δ u (A.subst σ) w T →
-    Interp Δ (σ.cons u) (ν.cons w) B T' → HasType Δ (.app f u) (B.subst (σ.cons u)) v T' →
-    Token.Equiv Δ y (.row (A.subst σ) u w v) → Interp Δ σ ν (.forallE A B) (.accept D f' y)
+    Interp Δ σ ρ A T → HasType Δ u (A.subst σ) w T →
+    Interp Δ (σ.cons u) (ρ.cons w) B T' → HasType Δ (.app f u) (B.subst (σ.cons u)) v T' →
+    Token.Equiv Δ y (.row (A.subst σ) u w v) → Interp Δ σ ρ (.forallE A B) (.accept D f' y)
   | sigma : Label.Equiv Δ l (.sigma (A.subst σ) (B.subst σ.lift)) →
-    Interp Δ σ ν (.sigma A B) (.head l)
+    Interp Δ σ ρ (.sigma A B) (.head l)
   /-- A Σ-type accepts a pair of realizers of the projections. -/
   | sigma_accept : Same Δ D p' (.sigma (A.subst σ) (B.subst σ.lift)) p →
-    Interp Δ σ ν A T → HasType Δ (.fst p) (A.subst σ) w T →
-    Interp Δ (σ.cons (.fst p)) (ν.cons w) B T' →
+    Interp Δ σ ρ A T → HasType Δ (.fst p) (A.subst σ) w T →
+    Interp Δ (σ.cons (.fst p)) (ρ.cons w) B T' →
     HasType Δ (.snd p) (B.subst (σ.cons (.fst p))) v T' →
-    Token.Equiv Δ y (sup (lefts w) (rights v)) → Interp Δ σ ν (.sigma A B) (.accept D p' y)
-  | pair_left : Interp Δ σ ν a x → x.Atomic → Interp Δ σ ν (.pair A B a b) (.left x)
-  | pair_right : Interp Δ σ ν b x → x.Atomic → Interp Δ σ ν (.pair A B a b) (.right x)
-  | fst : Interp Δ σ ν p (.left x) → Interp Δ σ ν (.fst p) x
-  | snd : Interp Δ σ ν p (.right x) → Interp Δ σ ν (.snd p) x
-  | natCase_zero : Interp Δ σ ν M (.head .zero) → Δ ⊢ M.subst σ ≡ .zero : .nat →
-    Interp Δ σ ν a x → Interp Δ σ ν (.natCase C M a b) x
+    Token.Equiv Δ y (sup (lefts w) (rights v)) → Interp Δ σ ρ (.sigma A B) (.accept D p' y)
+  | pair_left : Interp Δ σ ρ a x → x.Atomic → Interp Δ σ ρ (.pair A B a b) (.left x)
+  | pair_right : Interp Δ σ ρ b x → x.Atomic → Interp Δ σ ρ (.pair A B a b) (.right x)
+  | fst : Interp Δ σ ρ p (.left x) → Interp Δ σ ρ (.fst p) x
+  | snd : Interp Δ σ ρ p (.right x) → Interp Δ σ ρ (.snd p) x
+  | natCase_zero : Interp Δ σ ρ M (.head .zero) → Δ ⊢ M.subst σ ≡ .zero : .nat →
+    Interp Δ σ ρ a x → Interp Δ σ ρ (.natCase C M a b) x
   /-- The successor branch, at a predecessor `n` whose realizer `w` is the predecessor of the
   numeral. -/
-  | natCase_succ : Interp Δ σ ν M (.head .succ) → Interp Δ σ ν M (lefts w) →
-    Δ ⊢ M.subst σ ≡ .succ n : .nat → Interp Δ σ ν .nat T → HasType Δ n .nat w T →
-    Interp Δ (σ.cons n) (ν.cons w) b x → Interp Δ σ ν (.natCase C M a b) x
+  | natCase_succ : Interp Δ σ ρ M (.head .succ) → Interp Δ σ ρ M (lefts w) →
+    Δ ⊢ M.subst σ ≡ .succ n : .nat → Interp Δ σ ρ .nat T → HasType Δ n .nat w T →
+    Interp Δ (σ.cons n) (ρ.cons w) b x → Interp Δ σ ρ (.natCase C M a b) x
   /-- A step of the fixed point: the body at a realizer of the fixed point drawn from its own
   observations. -/
-  | Y : Interp Δ σ ν A T → HasType Δ ((Term.Y A b).subst σ) (A.subst σ) w T →
-    Interp Δ σ ν (.Y A b) w → Interp Δ (σ.cons ((Term.Y A b).subst σ)) (ν.cons w) b x →
-    Interp Δ σ ν (.Y A b) x
+  | Y : Interp Δ σ ρ A T → HasType Δ ((Term.Y A b).subst σ) (A.subst σ) w T →
+    Interp Δ σ ρ (.Y A b) w → Interp Δ (σ.cons ((Term.Y A b).subst σ)) (ρ.cons w) b x →
+    Interp Δ σ ρ (.Y A b) x
   | id : Label.Equiv Δ l (.id r (A.subst σ) (a.subst σ) (b.subst σ)) →
-    Interp Δ σ ν (.id r A a b) (.head l)
+    Interp Δ σ ρ (.id r A a b) (.head l)
   | id_refl : Same Δ D t' (.id true (A.subst σ) (a.subst σ) (b.subst σ)) (.refl true (a.subst σ)) →
-    Token.Equiv Δ y (.head .refl) → Interp Δ σ ν (.id true A a b) (.accept D t' y)
-  | refl : Label.Equiv Δ l .refl → Interp Δ σ ν (.refl true a) (.head l)
+    Token.Equiv Δ y (.head .refl) → Interp Δ σ ρ (.id true A a b) (.accept D t' y)
+  | refl : Label.Equiv Δ l .refl → Interp Δ σ ρ (.refl true a) (.head l)
   /-- Transport passes the observations of the transported term that realize the transport at
   the motive read at the target endpoint. -/
-  | tr : Interp Δ σ ν X w → Interp Δ σ ν b n →
-    Interp Δ (σ.cons (b.subst σ)) (ν.cons n) C T →
+  | tr : Interp Δ σ ρ X w → Interp Δ σ ρ b n →
+    Interp Δ (σ.cons (b.subst σ)) (ρ.cons n) C T →
     HasType Δ ((Term.tr r A a b C X H).subst σ) (C.subst (σ.cons (b.subst σ))) w T →
-    Token.LE Δ y w → Interp Δ σ ν (.tr r A a b C X H) y
+    Token.LE Δ y w → Interp Δ σ ρ (.tr r A a b C X H) y
 
 namespace Interp
 
 /-- An observation is well formed. -/
-theorem wf (h : Interp Δ σ ν e x) : x.WF Δ := by
+theorem wf (h : Interp Δ σ ρ e x) : x.WF Δ := by
   induction h with
   | bot => exact .bot
   | join _ _ hx hy ih₁ ih₂ => exact .join ih₁ ih₂ hx hy
@@ -144,8 +144,8 @@ theorem wf (h : Interp Δ σ ν e x) : x.WF Δ := by
   | natCase_zero _ _ _ _ ih | natCase_succ _ _ _ _ _ _ _ _ _ ih | Y _ _ _ _ _ _ ih => exact ih
 
 /-- Downward closure at atomic tokens: transitivity in the inlined case of `LE`. -/
-theorem atom_le (hΔ : ⊢ Δ) (h : Interp Δ σ ν e x) :
-    ∀ {a}, a.Atomic → Token.LE Δ a x → Interp Δ σ ν e a := by
+theorem atom_le (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) :
+    ∀ {a}, a.Atomic → Token.LE Δ a x → Interp Δ σ ρ e a := by
   induction h with
   | bot => exact fun ha h => (ha.ne_bot h.eq_bot).elim
   | join _ _ _ _ ih₁ ih₂ => exact fun ha h => (h.atomic_join ha).elim (ih₁ ha) (ih₂ ha)
@@ -196,7 +196,7 @@ theorem atom_le (hΔ : ⊢ Δ) (h : Interp Δ σ ν e x) :
   | tr hX hb hC hw hyw => exact fun _ h => .tr hX hb hC hw (h.trans hΔ hyw)
 
 /-- An interpretation is downward closed. -/
-theorem le (hΔ : ⊢ Δ) (h : Interp Δ σ ν e x) (hyx : Token.LE Δ y x) : Interp Δ σ ν e y := by
+theorem le (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) (hyx : Token.LE Δ y x) : Interp Δ σ ρ e y := by
   induction y with
   | bot => exact .bot
   | join _ _ ih₁ ih₂ =>
@@ -204,7 +204,7 @@ theorem le (hΔ : ⊢ Δ) (h : Interp Δ σ ν e x) (hyx : Token.LE Δ y x) : In
     exact .join (ih₁ hyx.join_inv.1) (ih₂ hyx.join_inv.2) h₁ h₂
   | _ => exact h.atom_le hΔ trivial hyx
 
-theorem sup (hx : Interp Δ σ ν e x) (hy : Interp Δ σ ν e y) : Interp Δ σ ν e (Token.sup x y) := by
+theorem sup (hx : Interp Δ σ ρ e x) (hy : Interp Δ σ ρ e y) : Interp Δ σ ρ e (Token.sup x y) := by
   obtain rfl | ex := Decidable.em (x = .bot)
   · exact hy
   obtain rfl | ey := Decidable.em (y = .bot)
