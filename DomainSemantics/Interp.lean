@@ -28,6 +28,14 @@ def Env.cons (ρ : Env) (w : Token) : Env
   | 0 => w
   | i+1 => ρ i
 
+/-- Environments are ordered pointwise. -/
+def Env.LE (Δ : List Term) (ρ ρ' : Env) : Prop := ∀ i, Token.LE Δ (ρ i) (ρ' i)
+
+theorem Env.LE.cons (h : Env.LE Δ ρ ρ') (hw : Token.LE Δ w w') :
+    Env.LE Δ (ρ.cons w) (ρ'.cons w')
+  | 0 => hw
+  | _+1 => h _
+
 namespace Token
 
 /-- No join component of the token is an acceptance token. Read as a code, such a token
@@ -210,5 +218,43 @@ theorem sup (hx : Interp Δ σ ρ e x) (hy : Interp Δ σ ρ e y) : Interp Δ σ
   obtain rfl | ey := Decidable.em (y = .bot)
   · exact sup_bot_right ▸ hx
   exact sup_of_ne ex ey ▸ .join hx hy ex ey
+
+/-- The interpretation is monotone in the environment. -/
+theorem mono (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) (hρ : Env.LE Δ ρ ρ') : Interp Δ σ ρ' e x := by
+  induction h generalizing ρ' with
+  | bot => exact .bot
+  | join _ _ hx hy ih₁ ih₂ => exact .join (ih₁ hρ) (ih₂ hρ) hx hy
+  | bvar h => exact .bvar (h.trans hΔ (hρ _))
+  | type s hy => exact .type s hy
+  | prop s hy hn => exact .prop s hy hn
+  | unit el => exact .unit el
+  | nat el => exact .nat el
+  | zero el => exact .zero el
+  | succ el => exact .succ el
+  | forallE el => exact .forallE el
+  | sigma el => exact .sigma el
+  | id el => exact .id el
+  | refl el => exact .refl el
+  | nat_zero s e => exact .nat_zero s e
+  | id_refl s e => exact .id_refl s e
+  | nat_succ s _ hn e ih => exact .nat_succ s (ih hρ) hn e
+  | succ_left _ ha ih => exact .succ_left (ih hρ) ha
+  | pair_left _ ha ih => exact .pair_left (ih hρ) ha
+  | pair_right _ ha ih => exact .pair_right (ih hρ) ha
+  | fst _ ih => exact .fst (ih hρ)
+  | snd _ ih => exact .snd (ih hρ)
+  | app _ _ ihf iha => exact .app (ihf hρ) (iha hρ)
+  | lam s _ hu hw _ hy ihA ihb =>
+    exact .lam s (ihA hρ) hu hw (ihb (hρ.cons (.refl hΔ hu.wf))) hy
+  | forallE_accept s _ hu _ hv e ihA ihB =>
+    exact .forallE_accept s (ihA hρ) hu (ihB (hρ.cons (.refl hΔ hu.wf))) hv e
+  | sigma_accept s _ hu _ hv e ihA ihB =>
+    exact .sigma_accept s (ihA hρ) hu (ihB (hρ.cons (.refl hΔ hu.wf))) hv e
+  | natCase_zero _ he _ ihM iha => exact .natCase_zero (ihM hρ) he (iha hρ)
+  | natCase_succ _ _ he _ hn _ ihM ihw ihT ihb =>
+    exact .natCase_succ (ihM hρ) (ihw hρ) he (ihT hρ) hn (ihb (hρ.cons (.refl hΔ hn.wf)))
+  | Y _ hw _ _ ihA ihY ihb => exact .Y (ihA hρ) hw (ihY hρ) (ihb (hρ.cons (.refl hΔ hw.wf)))
+  | tr _ hb _ hw hyw ihX ihb ihC =>
+    exact .tr (ihX hρ) (ihb hρ) (ihC (hρ.cons (.refl hΔ hb.wf))) hw hyw
 
 end Interp
