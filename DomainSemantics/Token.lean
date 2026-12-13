@@ -8,11 +8,11 @@ The finite pieces of information of the observation model
 * `Label` is the syntax a head records, one constructor per type former with
   a head; `Label.Equiv` compares labels componentwise up to judgemental
   equality.
-* `Same` compares keys `(A, t)`: identical, or judgementally equal types and
-  terms.
+* `Same` compares keys `(A, t)`: judgementally equal types and terms.
 * `Token` has the atomic tokens (heads, acceptances, the projections `left`
-  and `right`, rows, and the numerals `zero` and `succ`) together with `bot`
-  and `join`. A token is `Atomic` if it is neither.
+  and `right`, and rows) together with `bot` and `join`. A token is `Atomic`
+  if it is neither. A numeral is a head (`zero` or `succ`) with its
+  predecessor under `left`.
 * `Token.WF` is well-formedness: every term is well typed where it is used,
   pairs and row outputs are atomic, and `bot` is never an argument of `join`.
   It is a separate judgement, not part of the type.
@@ -32,20 +32,23 @@ open Term
 
 /-! ## Labels and keys -/
 
-/-- The syntax a head token records: a type former with its components. The
-universes have no label; they are told apart by what they accept. -/
+/-- The syntax a head token records: a type former with its components, or a
+constructor of `nat`. The universes have no label; they are told apart by
+what they accept. -/
 inductive Label where
   | forallE (A B : Term)
   | sigma (A B : Term)
   | id (r : Bool) (A a b : Term)
   | unit (r : Bool)
   | nat
+  | zero
+  | succ
 
 /-- A label is well formed when its components are well typed. -/
 def Label.WF (Γ : List Term) : Label → Prop
   | .forallE A B | .sigma A B => (∃ u, Γ ⊢ A : .sort u) ∧ ∃ v, A::Γ ⊢ B : .sort v
   | .id _ A a b => (∃ u, Γ ⊢ A : .sort u) ∧ Γ ⊢ a : A ∧ Γ ⊢ b : A
-  | .unit _ | .nat => True
+  | .unit _ | .nat | .zero | .succ => True
 
 /-- Labels are equivalent when they are identical, or have the same former
 and judgementally equal components. -/
@@ -97,13 +100,12 @@ end
 
 /-- Tokens: finite pieces of information about a value.
 
-* `head l` is the head of a type with label `l`.
+* `head l` is the head of a type, or of a numeral, with label `l`.
 * `accept A t x` records that a type accepts `x` as a realizer of `t : A`.
-* `left x` and `right x` observe the components of a pair.
+* `left x` and `right x` observe the components of a pair; `left x` also
+  observes the predecessor of a successor.
 * `row A t x y` says that a function, applied to the argument `t : A` with
   an input above `x`, outputs `y`.
-* `zero` is the numeral zero, and `succ n x` is the successor of `n`, with
-  `x` the information about `n`.
 * `bot` is no information, and `join x y` the information of both. -/
 inductive Token where
   | head (l : Label)
@@ -111,8 +113,6 @@ inductive Token where
   | left (x : Token)
   | right (x : Token)
   | row (A t : Term) (x y : Token)
-  | zero
-  | succ (n : Term) (x : Token)
   | bot
   | join (x y : Token)
 
@@ -140,8 +140,6 @@ inductive WF (Γ : List Term) : Token → Prop where
   | left : WF Γ x → x.Atomic → WF Γ (left x)
   | right : WF Γ x → x.Atomic → WF Γ (right x)
   | row : Γ ⊢ t : A → WF Γ x → WF Γ y → y.Atomic → WF Γ (row A t x y)
-  | zero : WF Γ zero
-  | succ : Γ ⊢ n : .nat → WF Γ x → WF Γ (succ n x)
   | bot : WF Γ bot
   | join : WF Γ x → WF Γ y → x ≠ bot → y ≠ bot → WF Γ (join x y)
 
@@ -165,8 +163,6 @@ inductive Below (Γ : List Term) : Token → Token → Prop where
   | right : Below Γ x y → Below Γ (.right x) (.right y)
   | row : Same Γ A t B u → Below Γ x' x → Below Γ y y' →
     Below Γ (.row A t x y) (.row B u x' y')
-  | zero : Below Γ .zero .zero
-  | succ : Same Γ .nat n .nat n' → Below Γ x x' → Below Γ (.succ n x) (.succ n' x')
 
 /-- Equivalence of tokens: below each other. -/
 def Token.Equiv (Γ : List Term) (x y : Token) : Prop := Below Γ x y ∧ Below Γ y x
@@ -181,8 +177,6 @@ theorem refl (hΓ : ⊢ Γ) (hx : x.WF Γ) : Below Γ x x := by
   | left _ _ ih => exact .left ih
   | right _ _ ih => exact .right ih
   | row ht _ _ _ ih₁ ih₂ => exact .row (.refl hΓ ht) ih₁ ih₂
-  | zero => exact .zero
-  | succ hn _ ih => exact .succ (.refl hΓ hn) ih
   | bot => exact .bot
   | join _ _ _ _ ih₁ ih₂ => exact .join (.inl ih₁) (.inr ih₂)
 
@@ -305,26 +299,6 @@ theorem trans_aux (hΓ : ⊢ Γ) (h : Below Γ x y) :
       | bot => exact .bot
       | join _ _ ih₁ ih₂ => exact .join (ih₁ e) (ih₂ e)
       | row s' bi bo => cases e; exact .row (s'.trans s) (ihi.1 bi) (iho.2 bo)
-      | _ => cases e
-  | zero =>
-    constructor
-    · intro z hz; exact hz
-    · intro w hw; exact hw
-  | @succ n n' x x' s _ ih =>
-    constructor
-    · intro z hz
-      generalize e : Token.succ n' x' = v at hz
-      induction hz with
-      | inl _ ih' => exact .inl (ih' e)
-      | inr _ ih' => exact .inr (ih' e)
-      | succ s' b => cases e; exact .succ (s.trans s') (ih.1 b)
-      | _ => cases e
-    · intro w hw
-      generalize e : Token.succ n x = v at hw
-      induction hw with
-      | bot => exact .bot
-      | join _ _ ih₁ ih₂ => exact .join (ih₁ e) (ih₂ e)
-      | succ s' b => cases e; exact .succ (s'.trans s) (ih.2 b)
       | _ => cases e
 
 theorem trans (hΓ : ⊢ Γ) (h₁ : Below Γ x y) (h₂ : Below Γ y z) : Below Γ x z :=
