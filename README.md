@@ -36,8 +36,8 @@ lake build DomainSemantics.Consequences
 
 ## Validation
 
-Axiom checks for the eleven headline theorems are baked into the umbrella
-file `DomainSemantics.lean` using `#guard_msgs`. They are stated for
+Axiom checks for the eleven headline theorems (of the labelled-shape model) are baked into
+`DomainSemantics/Old.lean` using `#guard_msgs`. They are stated for
 `IsDefEq₀` (notation `⊢₀`), the judgment of `DefEq.lean`'s rule list:
 
 * `IsDefEq.sound` — soundness of the interpretation
@@ -94,7 +94,9 @@ source.
 | [`Old/Consequences.lean`](DomainSemantics/Old/Consequences.lean) | 991 | Type uniqueness, sort uniqueness, `IsDefEq.iff`, canonical forms, weak-head reduction `WHRed` with subject reduction, progress, `not_UIP`. |
 | [`Token.lean`](DomainSemantics/Token.lean) | 482 | The observation model's tokens: labels, `Same` keys, `Token`, well-formedness, the order `Token.LE` (relating well-formed tokens only), and realizers `Token.HasType`. |
 | [`Interp.lean`](DomainSemantics/Interp.lean) | 214 | `Interp`, the interpretation as an inductive relation over token environments: `bot` and `join` plus one generator per clause, with the order below it inlined; downward closure. |
-| [`DomainSemantics.lean`](DomainSemantics.lean) | 72 | Umbrella: the axiom board for the headline theorems. |
+| [`Judgement.lean`](DomainSemantics/Judgement.lean) | 66 | Admissible valuations `Adm` and the semantic judgements `SoundEq`, `SoundTy`, `Sound`. |
+| [`Old.lean`](DomainSemantics/Old.lean) | 70 | The labelled-shape model's axiom board, a separate library root. |
+| [`DomainSemantics.lean`](DomainSemantics.lean) | 7 | Umbrella of the observation model. |
 
 `design.md` is the map of the proof: what each definition is, why it has
 the shape it has, and how each piece corresponds to the presheaf-over-syntax

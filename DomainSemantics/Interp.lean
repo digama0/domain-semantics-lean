@@ -21,27 +21,27 @@ no acceptance among its join components. `star` and `refl false` denote `↓⊥`
 namespace DomainSemantics
 
 /-- A token environment: a token for each variable. -/
-def Env := Nat → Token
+def Valuation := Nat → Token
 
 /-- Extend an environment by a token for the new variable `0`. -/
-def Env.cons (ρ : Env) (w : Token) : Env
+def Valuation.push (ρ : Valuation) (w : Token) : Valuation
   | 0 => w
   | i+1 => ρ i
 
 /-- Read an environment along a lift. -/
-def Env.lift_l (l : Lift) (ρ : Env) : Env := fun i => ρ (l.liftVar i)
+def Valuation.lift_l (l : Lift) (ρ : Valuation) : Valuation := fun i => ρ (l.liftVar i)
 
-theorem Env.lift_l_cons {ρ : Env} : (ρ.lift_l l).cons w = (ρ.cons w).lift_l l.cons :=
+theorem Valuation.lift_l_push {ρ : Valuation} : (ρ.lift_l l).push w = (ρ.push w).lift_l l.cons :=
   funext fun | 0 | _+1 => rfl
 
 /-- Every token of the environment is well formed. -/
-def Env.WF (Δ : List Term) (ρ : Env) : Prop := ∀ i, (ρ i).WF Δ
+def Valuation.WF (Δ : List Term) (ρ : Valuation) : Prop := ∀ i, (ρ i).WF Δ
 
 /-- Environments are ordered pointwise. -/
-def Env.LE (Δ : List Term) (ρ ρ' : Env) : Prop := ∀ i, Token.LE Δ (ρ i) (ρ' i)
+def Valuation.LE (Δ : List Term) (ρ ρ' : Valuation) : Prop := ∀ i, Token.LE Δ (ρ i) (ρ' i)
 
-theorem Env.LE.cons (h : Env.LE Δ ρ ρ') (hw : Token.LE Δ w w') :
-    Env.LE Δ (ρ.cons w) (ρ'.cons w')
+theorem Valuation.LE.push (h : Valuation.LE Δ ρ ρ') (hw : Token.LE Δ w w') :
+    Valuation.LE Δ (ρ.push w) (ρ'.push w')
   | 0 => hw
   | _+1 => h _
 
@@ -70,7 +70,7 @@ variable {Δ : List Term}
 
 /-- `Interp Δ σ ρ e x`: the token `x` is an observation of `e` at the stage `Δ`, under the
 substitution `σ` and the token environment `ρ`. -/
-inductive Interp (Δ : List Term) : Subst → Env → Term → Token → Prop where
+inductive Interp (Δ : List Term) : Subst → Valuation → Term → Token → Prop where
   | bot : Interp Δ σ ρ e .bot
   | join : Interp Δ σ ρ e x → Interp Δ σ ρ e y → x ≠ .bot → y ≠ .bot →
     Interp Δ σ ρ e (.join x y)
@@ -93,7 +93,7 @@ inductive Interp (Δ : List Term) : Subst → Env → Term → Token → Prop wh
   | app : Interp Δ σ ρ f (.row D (a.subst σ) w y) → Interp Δ σ ρ a w → Interp Δ σ ρ (.app f a) y
   /-- A row of `λ` at an argument `u` whose input realizes `u`, or a larger input. -/
   | lam : Same Δ D u' (A.subst σ) u → Interp Δ σ ρ A T → HasType Δ u (A.subst σ) w T →
-    Token.LE Δ w w' → Interp Δ (σ.cons u) (ρ.cons w) b y → y.Atomic →
+    Token.LE Δ w w' → Interp Δ (σ.cons u) (ρ.push w) b y → y.Atomic →
     Interp Δ σ ρ (.lam A b) (.row D u' w' y)
   | forallE : Label.Equiv Δ l (.forallE (A.subst σ) (B.subst σ.lift)) →
     Interp Δ σ ρ (.forallE A B) (.head l)
@@ -101,14 +101,14 @@ inductive Interp (Δ : List Term) : Subst → Env → Term → Token → Prop wh
   application. -/
   | forallE_accept : Same Δ D f' (.forallE (A.subst σ) (B.subst σ.lift)) f →
     Interp Δ σ ρ A T → HasType Δ u (A.subst σ) w T →
-    Interp Δ (σ.cons u) (ρ.cons w) B T' → HasType Δ (.app f u) (B.subst (σ.cons u)) v T' →
+    Interp Δ (σ.cons u) (ρ.push w) B T' → HasType Δ (.app f u) (B.subst (σ.cons u)) v T' →
     Token.Equiv Δ y (.row (A.subst σ) u w v) → Interp Δ σ ρ (.forallE A B) (.accept D f' y)
   | sigma : Label.Equiv Δ l (.sigma (A.subst σ) (B.subst σ.lift)) →
     Interp Δ σ ρ (.sigma A B) (.head l)
   /-- A Σ-type accepts a pair of realizers of the projections. -/
   | sigma_accept : Same Δ D p' (.sigma (A.subst σ) (B.subst σ.lift)) p →
     Interp Δ σ ρ A T → HasType Δ (.fst p) (A.subst σ) w T →
-    Interp Δ (σ.cons (.fst p)) (ρ.cons w) B T' →
+    Interp Δ (σ.cons (.fst p)) (ρ.push w) B T' →
     HasType Δ (.snd p) (B.subst (σ.cons (.fst p))) v T' →
     Token.Equiv Δ y (sup (lefts w) (rights v)) → Interp Δ σ ρ (.sigma A B) (.accept D p' y)
   | pair_left : Interp Δ σ ρ a x → x.Atomic → Interp Δ σ ρ (.pair A B a b) (.left x)
@@ -121,11 +121,11 @@ inductive Interp (Δ : List Term) : Subst → Env → Term → Token → Prop wh
   numeral. -/
   | natCase_succ : Interp Δ σ ρ M (.head .succ) → Interp Δ σ ρ M (lefts w) →
     Δ ⊢ M.subst σ ≡ .succ n : .nat → Interp Δ σ ρ .nat T → HasType Δ n .nat w T →
-    Interp Δ (σ.cons n) (ρ.cons w) b x → Interp Δ σ ρ (.natCase C M a b) x
+    Interp Δ (σ.cons n) (ρ.push w) b x → Interp Δ σ ρ (.natCase C M a b) x
   /-- A step of the fixed point: the body at a realizer of the fixed point drawn from its own
   observations. -/
   | Y : Interp Δ σ ρ A T → HasType Δ ((Term.Y A b).subst σ) (A.subst σ) w T →
-    Interp Δ σ ρ (.Y A b) w → Interp Δ (σ.cons ((Term.Y A b).subst σ)) (ρ.cons w) b x →
+    Interp Δ σ ρ (.Y A b) w → Interp Δ (σ.cons ((Term.Y A b).subst σ)) (ρ.push w) b x →
     Interp Δ σ ρ (.Y A b) x
   | id : Label.Equiv Δ l (.id r (A.subst σ) (a.subst σ) (b.subst σ)) →
     Interp Δ σ ρ (.id r A a b) (.head l)
@@ -135,7 +135,7 @@ inductive Interp (Δ : List Term) : Subst → Env → Term → Token → Prop wh
   /-- Transport passes the observations of the transported term that realize the transport at
   the motive read at the target endpoint. -/
   | tr : Interp Δ σ ρ X w → Interp Δ σ ρ b n →
-    Interp Δ (σ.cons (b.subst σ)) (ρ.cons n) C T →
+    Interp Δ (σ.cons (b.subst σ)) (ρ.push n) C T →
     HasType Δ ((Term.tr r A a b C X H).subst σ) (C.subst (σ.cons (b.subst σ))) w T →
     Token.LE Δ y w → Interp Δ σ ρ (.tr r A a b C X H) y
 
@@ -229,7 +229,7 @@ theorem sup (hx : Interp Δ σ ρ e x) (hy : Interp Δ σ ρ e y) : Interp Δ σ
   exact sup_of_ne ex ey ▸ .join hx hy ex ey
 
 /-- The interpretation is monotone in the environment. -/
-theorem mono (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) (hρ : Env.LE Δ ρ ρ') : Interp Δ σ ρ' e x := by
+theorem mono (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) (hρ : Valuation.LE Δ ρ ρ') : Interp Δ σ ρ' e x := by
   induction h generalizing ρ' with
   | bot => exact .bot
   | join _ _ hx hy ih₁ ih₂ => exact .join (ih₁ hρ) (ih₂ hρ) hx hy
@@ -254,17 +254,17 @@ theorem mono (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) (hρ : Env.LE Δ ρ ρ') :
   | snd _ ih => exact .snd (ih hρ)
   | app _ _ ihf iha => exact .app (ihf hρ) (iha hρ)
   | lam s _ hu hw _ hy ihA ihb =>
-    exact .lam s (ihA hρ) hu hw (ihb (hρ.cons (.refl hΔ hu.wf))) hy
+    exact .lam s (ihA hρ) hu hw (ihb (hρ.push (.refl hΔ hu.wf))) hy
   | forallE_accept s _ hu _ hv e ihA ihB =>
-    exact .forallE_accept s (ihA hρ) hu (ihB (hρ.cons (.refl hΔ hu.wf))) hv e
+    exact .forallE_accept s (ihA hρ) hu (ihB (hρ.push (.refl hΔ hu.wf))) hv e
   | sigma_accept s _ hu _ hv e ihA ihB =>
-    exact .sigma_accept s (ihA hρ) hu (ihB (hρ.cons (.refl hΔ hu.wf))) hv e
+    exact .sigma_accept s (ihA hρ) hu (ihB (hρ.push (.refl hΔ hu.wf))) hv e
   | natCase_zero _ he _ ihM iha => exact .natCase_zero (ihM hρ) he (iha hρ)
   | natCase_succ _ _ he _ hn _ ihM ihw ihT ihb =>
-    exact .natCase_succ (ihM hρ) (ihw hρ) he (ihT hρ) hn (ihb (hρ.cons (.refl hΔ hn.wf)))
-  | Y _ hw _ _ ihA ihY ihb => exact .Y (ihA hρ) hw (ihY hρ) (ihb (hρ.cons (.refl hΔ hw.wf)))
+    exact .natCase_succ (ihM hρ) (ihw hρ) he (ihT hρ) hn (ihb (hρ.push (.refl hΔ hn.wf)))
+  | Y _ hw _ _ ihA ihY ihb => exact .Y (ihA hρ) hw (ihY hρ) (ihb (hρ.push (.refl hΔ hw.wf)))
   | tr _ hb _ hw hyw ihX ihb ihC =>
-    exact .tr (ihX hρ) (ihb hρ) (ihC (hρ.cons (.refl hΔ hb.wf))) hw hyw
+    exact .tr (ihX hρ) (ihb hρ) (ihC (hρ.push (.refl hΔ hb.wf))) hw hyw
 
 /-- Renaming, from the renamed environment to the lifted term. -/
 theorem lift'_of (h : Interp Δ (σ.lift_l l) (ρ.lift_l l) e x) : Interp Δ σ ρ (e.lift' l) x := by
@@ -295,19 +295,19 @@ theorem lift'_of (h : Interp Δ (σ.lift_l l) (ρ.lift_l l) e x) : Interp Δ σ 
   | snd _ ih => exact .snd (ih rfl rfl)
   | app _ _ ihf iha => exact .app (ihf rfl rfl) (iha rfl rfl)
   | lam s _ hu hw _ hy ihA ihb =>
-    exact .lam s (ihA rfl rfl) hu hw (ihb rfl Env.lift_l_cons.symm) hy
+    exact .lam s (ihA rfl rfl) hu hw (ihb rfl Valuation.lift_l_push.symm) hy
   | forallE_accept s _ hu _ hv e ihA ihB =>
-    exact .forallE_accept s (ihA rfl rfl) hu (ihB rfl Env.lift_l_cons.symm) hv e
+    exact .forallE_accept s (ihA rfl rfl) hu (ihB rfl Valuation.lift_l_push.symm) hv e
   | sigma_accept s _ hu _ hv e ihA ihB =>
-    exact .sigma_accept s (ihA rfl rfl) hu (ihB rfl Env.lift_l_cons.symm) hv e
+    exact .sigma_accept s (ihA rfl rfl) hu (ihB rfl Valuation.lift_l_push.symm) hv e
   | natCase_zero _ he _ ihM iha => exact .natCase_zero (ihM rfl rfl) he (iha rfl rfl)
   | natCase_succ _ _ he _ hn _ ihM ihw ihT ihb =>
     exact .natCase_succ (ihM rfl rfl) (ihw rfl rfl) he (ihT rfl rfl) hn
-      (ihb rfl Env.lift_l_cons.symm)
+      (ihb rfl Valuation.lift_l_push.symm)
   | Y _ hw _ _ ihA ihY ihb =>
-    exact .Y (ihA rfl rfl) hw (ihY rfl rfl) (ihb rfl Env.lift_l_cons.symm)
+    exact .Y (ihA rfl rfl) hw (ihY rfl rfl) (ihb rfl Valuation.lift_l_push.symm)
   | tr _ _ _ hw hyw ihX ihb ihC =>
-    exact .tr (ihX rfl rfl) (ihb rfl rfl) (ihC rfl Env.lift_l_cons.symm) hw hyw
+    exact .tr (ihX rfl rfl) (ihb rfl rfl) (ihC rfl Valuation.lift_l_push.symm) hw hyw
 
 set_option hygiene false in
 /-- Invert the term `e.lift' l` at a generator, and read the keys at the renamed substitution. -/
@@ -318,10 +318,11 @@ local macro "unlift" : tactic => `(tactic|
 /-- Renaming, from the lifted term to the renamed environment. -/
 theorem of_lift' (h : Interp Δ σ ρ (e.lift' l) x) : Interp Δ (σ.lift_l l) (ρ.lift_l l) e x := by
   generalize he : e.lift' l = e' at h
-  have body {l : Lift} {σ : Subst} {ρ : Env} {b u w y} (ih : ∀ {e l'}, e.lift' l' = b.lift' l.cons →
-      Interp Δ ((σ.cons u).lift_l l') ((ρ.cons w).lift_l l') e y) :
-      Interp Δ ((σ.lift_l l).cons u) ((ρ.lift_l l).cons w) b y := by
-    simpa only [← Subst.lift_l_cons, ← Env.lift_l_cons] using ih rfl
+  have body {l : Lift} {σ : Subst} {ρ : Valuation} {b u w y}
+      (ih : ∀ {e l'}, e.lift' l' = b.lift' l.cons →
+        Interp Δ ((σ.cons u).lift_l l') ((ρ.push w).lift_l l') e y) :
+      Interp Δ ((σ.lift_l l).cons u) ((ρ.lift_l l).push w) b y := by
+    simpa only [← Subst.lift_l_cons, ← Valuation.lift_l_push] using ih rfl
   induction h generalizing e l with
   | bot => exact .bot
   | join _ _ hx hy ih₁ ih₂ => exact .join (ih₁ he) (ih₂ he) hx hy
@@ -363,12 +364,6 @@ theorem of_lift' (h : Interp Δ σ ρ (e.lift' l) x) : Interp Δ (σ.lift_l l) (
 theorem lift'_iff : Interp Δ σ ρ (e.lift' l) x ↔ Interp Δ (σ.lift_l l) (ρ.lift_l l) e x :=
   ⟨of_lift', lift'_of⟩
 
-/-! ## Finite support -/
-
-/-- `ρ'` gathers an observation of `τ i` at `(σ, ρ)` for each variable `i`. -/
-def Gather (Δ : List Term) (σ : Subst) (ρ : Env) (τ : Subst) (ρ' : Env) : Prop :=
-  ∀ i, Interp Δ σ ρ (τ i) (ρ' i)
-
 theorem bvar_le (h : Interp Δ σ ρ (.bvar i) x) (hw : (ρ i).WF Δ) : Token.LE Δ x (ρ i) := by
   generalize e : Term.bvar i = t at h
   induction h with cases e
@@ -376,82 +371,100 @@ theorem bvar_le (h : Interp Δ σ ρ (.bvar i) x) (hw : (ρ i).WF Δ) : Token.LE
   | join _ _ hx hy ih₁ ih₂ => exact .join (ih₁ hw rfl) (ih₂ hw rfl) hx hy
   | bvar h => exact h
 
-theorem Env.LE.trans (hΔ : ⊢ Δ) (h₁ : Env.LE Δ ρ₁ ρ₂) (h₂ : Env.LE Δ ρ₂ ρ₃) : Env.LE Δ ρ₁ ρ₃ :=
+end Interp
+
+/-! ## Finite support -/
+
+namespace Valuation
+
+/-- `ρ'` gathers an observation of `τ i` at `(σ, ρ)` for each variable `i`. -/
+def Approx (Δ : List Term) (τ σ : Subst) (ρ ρ' : Valuation) : Prop :=
+  ∀ i, Interp Δ σ ρ (τ i) (ρ' i)
+
+theorem LE.trans (hΔ : ⊢ Δ) (h₁ : Valuation.LE Δ ρ₁ ρ₂) (h₂ : Valuation.LE Δ ρ₂ ρ₃) :
+    Valuation.LE Δ ρ₁ ρ₃ :=
   fun i => (h₁ i).trans hΔ (h₂ i)
 
-theorem Gather.nil {P : Env → Prop} (hP : ∀ ρ'', P ρ'') :
-    ∃ ρ', Gather Δ σ ρ τ ρ' ∧ ∀ {ρ''}, Env.LE Δ ρ' ρ'' → P ρ'' :=
+theorem Approx.nil {P : Valuation → Prop} (hP : ∀ ρ'', P ρ'') :
+    ∃ ρ', Approx Δ τ σ ρ ρ' ∧ ∀ {ρ''}, Valuation.LE Δ ρ' ρ'' → P ρ'' :=
   ⟨fun _ => .bot, fun _ => .bot, fun _ => hP _⟩
 
-theorem Gather.zip {P Q : Env → Prop} (hΔ : ⊢ Δ)
-    (h₁ : ∃ ρ', Gather Δ σ ρ τ ρ' ∧ ∀ {ρ''}, Env.LE Δ ρ' ρ'' → P ρ'')
-    (h₂ : ∃ ρ', Gather Δ σ ρ τ ρ' ∧ ∀ {ρ''}, Env.LE Δ ρ' ρ'' → Q ρ'') :
-    ∃ ρ', Gather Δ σ ρ τ ρ' ∧ ∀ {ρ''}, Env.LE Δ ρ' ρ'' → P ρ'' ∧ Q ρ'' := by
+theorem Approx.zip {P Q : Valuation → Prop} (hΔ : ⊢ Δ)
+    (h₁ : ∃ ρ', Approx Δ τ σ ρ ρ' ∧ ∀ {ρ''}, Valuation.LE Δ ρ' ρ'' → P ρ'')
+    (h₂ : ∃ ρ', Approx Δ τ σ ρ ρ' ∧ ∀ {ρ''}, Valuation.LE Δ ρ' ρ'' → Q ρ'') :
+    ∃ ρ', Approx Δ τ σ ρ ρ' ∧ ∀ {ρ''}, Valuation.LE Δ ρ' ρ'' → P ρ'' ∧ Q ρ'' := by
   obtain ⟨ρ₁, g₁, H₁⟩ := h₁
   obtain ⟨ρ₂, g₂, H₂⟩ := h₂
   refine ⟨fun i => Token.sup (ρ₁ i) (ρ₂ i), fun i => (g₁ i).sup (g₂ i), fun hρ => ⟨H₁ ?_, H₂ ?_⟩⟩
-  · exact (Env.LE.trans hΔ fun i => LE.le_sup_left hΔ (g₁ i).wf (g₂ i).wf) hρ
-  · exact (Env.LE.trans hΔ fun i => LE.le_sup_right hΔ (g₁ i).wf (g₂ i).wf) hρ
+  · exact (LE.trans hΔ fun i => Token.LE.le_sup_left hΔ (g₁ i).wf (g₂ i).wf) hρ
+  · exact (LE.trans hΔ fun i => Token.LE.le_sup_right hΔ (g₁ i).wf (g₂ i).wf) hρ
 
-theorem Gather.var (h : Interp Δ σ ρ e' x) (he : (Term.bvar i).subst τ = e') :
-    ∃ ρ', Gather Δ σ ρ τ ρ' ∧ ∀ {ρ''}, Env.LE Δ ρ' ρ'' → Interp Δ σ' ρ'' (.bvar i) x := by
+theorem Approx.var (h : Interp Δ σ ρ e' x) (he : (Term.bvar i).subst τ = e') :
+    ∃ ρ', Approx Δ τ σ ρ ρ' ∧ ∀ {ρ''}, Valuation.LE Δ ρ' ρ'' → Interp Δ σ' ρ'' (.bvar i) x := by
   refine ⟨fun j => if j = i then x else .bot, fun j => ?_, fun hρ => .bvar (by simpa using hρ i)⟩
   by_cases hj : j = i
   · subst hj he; simpa using h
   · simpa [hj] using Interp.bot
 
-theorem Gather.lift (hw : w.WF Δ)
-    (h : ∃ ρ', Gather Δ (σ.cons u) (ρ.cons w) τ.lift ρ' ∧
-      ∀ {ρ''}, Env.LE Δ ρ' ρ'' → Interp Δ (τ.lift.comp (σ.cons u)) ρ'' b y) :
-    ∃ ρ', Gather Δ σ ρ τ ρ' ∧
-      ∀ {ρ''}, Env.LE Δ ρ' ρ'' → Interp Δ ((τ.comp σ).cons u) (ρ''.cons w) b y := by
+theorem Approx.unlift (hw : w.WF Δ)
+    (h : ∃ ρ', Approx Δ τ.lift (σ.cons u) (ρ.push w) ρ' ∧
+      ∀ {ρ''}, Valuation.LE Δ ρ' ρ'' → Interp Δ (τ.lift.comp (σ.cons u)) ρ'' b y) :
+    ∃ ρ', Approx Δ τ σ ρ ρ' ∧
+      ∀ {ρ''}, Valuation.LE Δ ρ' ρ'' → Interp Δ ((τ.comp σ).cons u) (ρ''.push w) b y := by
   obtain ⟨ρ', g, H⟩ := h
-  refine ⟨fun i => ρ' (i+1), fun i => of_lift' (g (i+1)), fun hρ => ?_⟩
+  refine ⟨fun i => ρ' (i+1), fun i => Interp.of_lift' (g (i+1)), fun hρ => ?_⟩
   rw [← Subst.lift_comp_cons]
-  exact H fun | 0 => (bvar_le (ρ := ρ.cons w) (g 0) hw :) | i+1 => hρ i
+  exact H fun | 0 => (Interp.bvar_le (ρ := ρ.push w) (g 0) hw :) | i+1 => hρ i
 
-theorem Gather.cons (g : Gather Δ σ ρ τ ρ') (hΔ : ⊢ Δ) (hw : w.WF Δ) :
-    Gather Δ (σ.cons u) (ρ.cons w) τ.lift (ρ'.cons w)
+theorem Approx.lift (g : Approx Δ τ σ ρ ρ') (hΔ : ⊢ Δ) (hw : w.WF Δ) :
+    Approx Δ τ.lift (σ.cons u) (ρ.push w) (ρ'.push w)
   | 0 => .bvar (.refl hΔ hw)
-  | i+1 => lift'_of (g i)
+  | i+1 => Interp.lift'_of (g i)
+
+end Valuation
+
+namespace Interp
+
+open Valuation (Approx)
 
 set_option hygiene false in
 /-- Invert the term `e.subst τ` at a generator: a variable gathers its own observation, and
 otherwise the keys are read at the composite substitution. -/
 local macro "unsubst" : tactic => `(tactic|
   (cases e <;> first
-    | exact Gather.var h₀ he
+    | exact Approx.var h₀ he
     | cases he; try simp only [subst_subst, ← Subst.comp_lift, Subst.lift_comp_cons] at *))
 
 /-- Substitution: an observation of `e.subst τ` is an observation of `e` at an environment of
 observations of the `τ i`. From left to right this is finite support: the observation gathers
 one observation of each `τ i`. -/
 theorem subst_iff (hΔ : ⊢ Δ) :
-    Interp Δ σ ρ (e.subst τ) x ↔ ∃ ρ', Gather Δ σ ρ τ ρ' ∧ Interp Δ (τ.comp σ) ρ' e x := by
+    Interp Δ σ ρ (e.subst τ) x ↔ ∃ ρ', Approx Δ τ σ ρ ρ' ∧ Interp Δ (τ.comp σ) ρ' e x := by
   refine ⟨fun h => ?_, ?_⟩
-  · suffices ∃ ρ', Gather Δ σ ρ τ ρ' ∧ ∀ {ρ''}, Env.LE Δ ρ' ρ'' → Interp Δ (τ.comp σ) ρ'' e x by
+  · suffices
+        ∃ ρ', Approx Δ τ σ ρ ρ' ∧ ∀ {ρ''}, Valuation.LE Δ ρ' ρ'' → Interp Δ (τ.comp σ) ρ'' e x by
       obtain ⟨ρ', g, H⟩ := this
       exact ⟨ρ', g, H fun i => .refl hΔ (g i).wf⟩
     generalize he : e.subst τ = e' at h
     have h₀ := h
     induction h generalizing e τ with
-    | bot => exact Gather.nil fun _ => .bot
+    | bot => exact Approx.nil fun _ => .bot
     | join h₁ h₂ hx hy ih₁ ih₂ =>
-      exact (Gather.zip hΔ (ih₁ he h₁) (ih₂ he h₂)).imp fun _ ⟨g, H⟩ =>
+      exact (Approx.zip hΔ (ih₁ he h₁) (ih₂ he h₂)).imp fun _ ⟨g, H⟩ =>
         ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .join a b hx hy⟩
     | bvar => unsubst
-    | type s hy => unsubst; exact Gather.nil fun _ => .type s hy
-    | prop s hy hn => unsubst; exact Gather.nil fun _ => .prop s hy hn
-    | unit el => unsubst; exact Gather.nil fun _ => .unit el
-    | nat el => unsubst; exact Gather.nil fun _ => .nat el
-    | zero el => unsubst; exact Gather.nil fun _ => .zero el
-    | succ el => unsubst; exact Gather.nil fun _ => .succ el
-    | forallE el => unsubst; exact Gather.nil fun _ => .forallE el
-    | sigma el => unsubst; exact Gather.nil fun _ => .sigma el
-    | id el => unsubst; exact Gather.nil fun _ => .id el
-    | refl el => unsubst; exact Gather.nil fun _ => .refl el
-    | nat_zero s e => unsubst; exact Gather.nil fun _ => .nat_zero s e
-    | id_refl s e => unsubst; exact Gather.nil fun _ => .id_refl s e
+    | type s hy => unsubst; exact Approx.nil fun _ => .type s hy
+    | prop s hy hn => unsubst; exact Approx.nil fun _ => .prop s hy hn
+    | unit el => unsubst; exact Approx.nil fun _ => .unit el
+    | nat el => unsubst; exact Approx.nil fun _ => .nat el
+    | zero el => unsubst; exact Approx.nil fun _ => .zero el
+    | succ el => unsubst; exact Approx.nil fun _ => .succ el
+    | forallE el => unsubst; exact Approx.nil fun _ => .forallE el
+    | sigma el => unsubst; exact Approx.nil fun _ => .sigma el
+    | id el => unsubst; exact Approx.nil fun _ => .id el
+    | refl el => unsubst; exact Approx.nil fun _ => .refl el
+    | nat_zero s e => unsubst; exact Approx.nil fun _ => .nat_zero s e
+    | id_refl s e => unsubst; exact Approx.nil fun _ => .id_refl s e
     | nat_succ s hT hn e ih =>
       unsubst
       exact (ih (e := .nat) rfl hT).imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => .nat_succ s (H hρ) hn e⟩
@@ -465,39 +478,39 @@ theorem subst_iff (hΔ : ⊢ Δ) :
     | snd h ih => unsubst; exact (ih rfl h).imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => .snd (H hρ)⟩
     | app hf ha ihf iha =>
       unsubst
-      exact (Gather.zip hΔ (ihf rfl hf) (iha rfl ha)).imp fun _ ⟨g, H⟩ =>
+      exact (Approx.zip hΔ (ihf rfl hf) (iha rfl ha)).imp fun _ ⟨g, H⟩ =>
         ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .app a b⟩
     | lam s hA hu hw hb hy ihA ihb =>
       unsubst
-      exact (Gather.zip hΔ (ihA rfl hA) (Gather.lift hu.wf (ihb rfl hb))).imp fun _ ⟨g, H⟩ =>
+      exact (Approx.zip hΔ (ihA rfl hA) (Approx.unlift hu.wf (ihb rfl hb))).imp fun _ ⟨g, H⟩ =>
         ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .lam s a hu hw b hy⟩
     | forallE_accept s hA hu hB hv e ihA ihB =>
       unsubst
-      exact (Gather.zip hΔ (ihA rfl hA) (Gather.lift hu.wf (ihB rfl hB))).imp fun _ ⟨g, H⟩ =>
+      exact (Approx.zip hΔ (ihA rfl hA) (Approx.unlift hu.wf (ihB rfl hB))).imp fun _ ⟨g, H⟩ =>
         ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .forallE_accept s a hu b hv e⟩
     | sigma_accept s hA hu hB hv e ihA ihB =>
       unsubst
-      exact (Gather.zip hΔ (ihA rfl hA) (Gather.lift hu.wf (ihB rfl hB))).imp fun _ ⟨g, H⟩ =>
+      exact (Approx.zip hΔ (ihA rfl hA) (Approx.unlift hu.wf (ihB rfl hB))).imp fun _ ⟨g, H⟩ =>
         ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .sigma_accept s a hu b hv e⟩
     | natCase_zero hM hz ha ihM iha =>
       unsubst
-      exact (Gather.zip hΔ (ihM rfl hM) (iha rfl ha)).imp fun _ ⟨g, H⟩ =>
+      exact (Approx.zip hΔ (ihM rfl hM) (iha rfl ha)).imp fun _ ⟨g, H⟩ =>
         ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .natCase_zero a hz b⟩
     | natCase_succ hM hl hs hT hn hb ihM ihl ihT ihb =>
       unsubst
-      have := Gather.zip hΔ (Gather.zip hΔ (ihM rfl hM) (ihl rfl hl))
-        (Gather.zip hΔ (ihT (e := .nat) rfl hT) (Gather.lift hn.wf (ihb rfl hb)))
+      have := Approx.zip hΔ (Approx.zip hΔ (ihM rfl hM) (ihl rfl hl))
+        (Approx.zip hΔ (ihT (e := .nat) rfl hT) (Approx.unlift hn.wf (ihb rfl hb)))
       exact this.imp fun _ ⟨g, H⟩ =>
         ⟨g, fun hρ => let ⟨⟨a, b⟩, c, d⟩ := H hρ; .natCase_succ a b hs c hn d⟩
     | Y hA hw hY hb ihA ihY ihb =>
       unsubst; simp only [Term.subst, subst_subst, ← Subst.comp_lift] at hw hb ihb
-      have := Gather.zip hΔ (Gather.zip hΔ (ihA rfl hA) (ihY (e := .Y _ _) rfl hY))
-        (Gather.lift hw.wf (ihb rfl hb))
+      have := Approx.zip hΔ (Approx.zip hΔ (ihA rfl hA) (ihY (e := .Y _ _) rfl hY))
+        (Approx.unlift hw.wf (ihb rfl hb))
       exact this.imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => let ⟨⟨a, b⟩, c⟩ := H hρ; .Y a hw b c⟩
     | tr hX hb hC hw hyw ihX ihb ihC =>
       unsubst; simp only [Term.subst, subst_subst, ← Subst.comp_lift] at hw
-      have := Gather.zip hΔ (Gather.zip hΔ (ihX rfl hX) (ihb rfl hb))
-        (Gather.lift hb.wf (ihC rfl hC))
+      have := Approx.zip hΔ (Approx.zip hΔ (ihX rfl hX) (ihb rfl hb))
+        (Approx.unlift hb.wf (ihC rfl hC))
       exact this.imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => let ⟨⟨a, b⟩, c⟩ := H hρ; .tr a b c hw hyw⟩
   · rintro ⟨ρ', g, h⟩
     generalize hσ : τ.comp σ = σ' at h
@@ -525,23 +538,23 @@ theorem subst_iff (hΔ : ⊢ Δ) :
     | fst _ ih => exact .fst (ih g rfl)
     | snd _ ih => exact .snd (ih g rfl)
     | app _ _ ihf iha => exact .app (ihf g rfl) (iha g rfl)
-    | lam s _ hu hw _ hy ihA ihb => exact .lam s (ihA g rfl) hu hw (ihb (g.cons hΔ hu.wf) rfl) hy
+    | lam s _ hu hw _ hy ihA ihb => exact .lam s (ihA g rfl) hu hw (ihb (g.lift hΔ hu.wf) rfl) hy
     | forallE_accept s _ hu _ hv e ihA ihB =>
-      exact .forallE_accept s (ihA g rfl) hu (ihB (g.cons hΔ hu.wf) rfl) hv e
+      exact .forallE_accept s (ihA g rfl) hu (ihB (g.lift hΔ hu.wf) rfl) hv e
     | sigma_accept s _ hu _ hv e ihA ihB =>
-      exact .sigma_accept s (ihA g rfl) hu (ihB (g.cons hΔ hu.wf) rfl) hv e
+      exact .sigma_accept s (ihA g rfl) hu (ihB (g.lift hΔ hu.wf) rfl) hv e
     | natCase_zero _ hz _ ihM iha => exact .natCase_zero (ihM g rfl) hz (iha g rfl)
     | natCase_succ _ _ hs _ hn _ ihM ihl ihT ihb =>
-      exact .natCase_succ (ihM g rfl) (ihl g rfl) hs (ihT g rfl) hn (ihb (g.cons hΔ hn.wf) rfl)
-    | Y _ hw _ _ ihA ihY ihb => exact .Y (ihA g rfl) hw (ihY g rfl) (ihb (g.cons hΔ hw.wf) rfl)
+      exact .natCase_succ (ihM g rfl) (ihl g rfl) hs (ihT g rfl) hn (ihb (g.lift hΔ hn.wf) rfl)
+    | Y _ hw _ _ ihA ihY ihb => exact .Y (ihA g rfl) hw (ihY g rfl) (ihb (g.lift hΔ hw.wf) rfl)
     | tr _ hb _ hw hyw ihX ihb ihC =>
-      exact .tr (ihX g rfl) (ihb g rfl) (ihC (g.cons hΔ hb.wf) rfl) hw hyw
+      exact .tr (ihX g rfl) (ihb g rfl) (ihC (g.lift hΔ hb.wf) rfl) hw hyw
 
 /-- Instantiation: an observation of `b.inst a` is an observation of `b` with the bound
 variable read at a single observation of `a`. -/
-theorem inst_iff (hΔ : ⊢ Δ) (hρ : Env.WF Δ ρ) :
+theorem inst_iff (hΔ : ⊢ Δ) (hρ : Valuation.WF Δ ρ) :
     Interp Δ σ ρ (b.inst a) x ↔
-    ∃ w, Interp Δ σ ρ a w ∧ Interp Δ (σ.cons (a.subst σ)) (ρ.cons w) b x := by
+    ∃ w, Interp Δ σ ρ a w ∧ Interp Δ (σ.cons (a.subst σ)) (ρ.push w) b x := by
   have e : (Subst.one a).comp σ = σ.cons (a.subst σ) := by simp [Subst.cons_comp]
   rw [Term.inst, subst_iff hΔ, e]
   refine ⟨fun ⟨ρ', g, h⟩ => ⟨_, g 0, h.mono hΔ ?_⟩, fun ⟨w, ha, hb⟩ => ⟨_, ?_, hb⟩⟩
