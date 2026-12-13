@@ -154,6 +154,9 @@ def Subst.lift_l (ρ : Lift) (σ : Subst) : Subst := fun x => σ (ρ.liftVar x)
 
 theorem Subst.tail_eq_lift_l {σ : Subst} : σ.tail = σ.lift_l Lift.refl.skip := rfl
 
+theorem Subst.lift_l_cons : (lift_l l σ).cons e = lift_l l.cons (σ.cons e) := by
+  funext i; cases i <;> rfl
+
 theorem Subst.lift_l_lift {σ : Subst} {ρ} : (σ.lift_l ρ).lift = σ.lift.lift_l ρ.cons := by
   funext i; cases i <;> simp! [lift_l]
 
@@ -217,6 +220,11 @@ theorem lift_subst {e : Term} : e.lift.subst σ = e.subst σ.tail := by
 
 theorem lift_subst_cons {e : Term} : e.lift.subst (σ.cons t) = e.subst σ := by
   rw [lift_subst, Subst.tail_cons]
+
+/-- Composing with a lifted substitution, under an extended stage. -/
+theorem Subst.lift_comp_cons {θ σ : Subst} {e : Term} :
+    θ.lift.comp (σ.cons e) = (θ.comp σ).cons e := by
+  funext i; cases i <;> [rfl; exact lift_subst_cons]
 
 /-- Instantiate the outermost bound variable of `e` with `a` — i.e. the
 β-redex substitution `e[a/0]`. Implemented as `e.subst (.one a)`. -/

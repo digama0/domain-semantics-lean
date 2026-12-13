@@ -1,31 +1,29 @@
 import DomainSemantics.Consequences
-import DomainSemantics.Inversion
 
-/-! # The axiom board
+/-! # The observation model
 
-Every claim the library makes, axiom-checked at build time via
-`#guard_msgs`. Any `sorryAx` or project-specific axiom in a dependency
-would change a printed axiom list and fail the build, so a successful
-`lake build` *is* the validation step. There are no `sorry`s and no
-project axioms.
+Tokens (`Token`), the interpretation of terms as observations (`Interp`), the semantic
+judgements (`Judgement`), soundness of every rule (`Sound`), and its consequences
+(`Inversion`, `Consequences`).
 
-The headline theorems are stated for `IsDefEq₀` (`⊢₀`), the judgment of
-`DefEq.lean`'s rule list, rather than for the instrumented `IsDefEq` (`⊢`)
-the proof runs on; `IsDefEq.iff` is what licenses that, and is guarded
-here too.
+Every claim is axiom-checked at build time via `#guard_msgs`. Any `sorryAx` or project-specific
+axiom in a dependency would change a printed axiom list and fail the build, so a successful
+`lake build` *is* the validation step. There are no `sorry`s and no project axioms.
 
-What is **not** claimed is consistency: `Y` inhabits every type at every
-sort, which with `Type : Type` is deliberate. The non-triviality claim is
-about the *equational* theory, and `zero_ne_succ_zero` and `not_UIP` are
-its witnesses. -/
+The headline theorems are stated for `IsDefEq₀` (`⊢₀`), the judgment of `DefEq.lean`'s rule
+list, rather than for the instrumented `IsDefEq` (`⊢`) the proof runs on; `IsDefEq.iff` is what
+licenses that, and is guarded here too.
+
+What is **not** claimed is consistency: `Y` inhabits every type at every sort, which with
+`Type : Type` is deliberate. The non-triviality claim is about the *equational* theory, and
+`zero_ne_succ_zero` and `not_UIP` are its witnesses. -/
 
 open DomainSemantics
 
 /-! ## The headline theorems -/
 
--- **Soundness**: the labelled domain interpretation respects definitional
--- equality.  Three conclusions in one induction (equality, saturating
--- typing, directedness), every rule, Σ's η included.
+-- **Soundness**: every derivable judgement is semantically valid (agreement and semantic
+-- typing), every rule, the η-rules included.
 /-- info: 'DomainSemantics.IsDefEq.sound' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms IsDefEq.sound
 

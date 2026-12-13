@@ -983,9 +983,5 @@ theorem not_UIP
   let Γ := [Term.id true .type .type .type]
   refine have hA := .idDF (r := true) .sort .sort .sort; have hΓ : ⊢ Γ := ⟨⟨⟩, _, hA⟩; ?_
   specialize @uip Γ .type .type _ (.bvar₀ hΓ .zero)
-  -- at the all-`⊥` valuation the variable has only `⊥`, while `refl type`
-  -- has a `refl` shape; soundness would make them the same
-  have hw : (Shape.T (n := 1) .refl).WF Γ := TShape.WF.T.2 trivial
-  have hr : Interp Γ Γ (.refl true .type) .id .nil (Shape.T (n := 1) .refl) := .refl (.refl hw)
-  have h := ((uip.sound hΓ).eq.diag (.bot hΓ (.id hΓ))).2 hr
-  cases TShape.le_bot hΓ rfl h.bvar_le
+  -- at the `⊥` valuation the variable observes only `⊥`, while `refl type` observes its head
+  cases ((uip.probe hΓ).2 (Interp.refl (.refl trivial))).bvar_le .bot
