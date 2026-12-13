@@ -1,5 +1,6 @@
 import DomainSemantics.Token
 import DomainSemantics.Sound.Sigma
+import DomainSemantics.Sound.Prop
 
 /-! # The observation model
 

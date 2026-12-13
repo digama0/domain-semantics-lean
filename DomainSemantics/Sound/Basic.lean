@@ -170,3 +170,15 @@ theorem Token.HasType.eq_bot (h : HasType Δ t A v T) (hT : T.NoAccept) : v = .b
   | accept hl => cases hT.anti hl
   | join _ _ ex _ ih => cases ex (ih hT)
   | equiv _ _ h₂ ih => exact (ih hT ▸ h₂).eq_bot
+
+/-- A semantic term of a type with no acceptance observes nothing. -/
+theorem SoundTy.eq_bot (ht : SoundTy Γ t A) (hA : Adm Δ Γ σ σ ρ) (hx : Interp Δ σ ρ t x)
+    (hn : ∀ {T}, Interp Δ σ ρ A T → T.NoAccept) : x = .bot :=
+  have ⟨_, _, _, hxy, hT, hyT⟩ := ht hA hx
+  (hyT.eq_bot (hn hT) ▸ hxy).eq_bot
+
+theorem Sound.unit_eta (se : Sound Γ e e (.unit r))
+    (sstar : Sound Γ (.star r) (.star r) (.unit r)) :
+    Sound Γ (.star r) e (.unit r) := by
+  refine ⟨.of_diag (fun h => ⟨fun hx => hx.star_eq_bot ▸ .bot, fun hx => ?_⟩) se.eq, sstar.ty⟩
+  exact se.ty.eq_bot h hx (·.unit_noAccept) ▸ .bot
