@@ -3,6 +3,7 @@ import DomainSemantics.Sound.Sigma
 import DomainSemantics.Sound.Prop
 import DomainSemantics.Sound.Nat
 import DomainSemantics.Sound.Y
+import DomainSemantics.Sound.Id
 
 /-! # The observation model
 
