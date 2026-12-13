@@ -18,14 +18,14 @@ The finite pieces of information of the observation model
   It is a separate judgement, not part of the type.
 * `Token.LE` is the order, given in cut-free form: a join is below a token when
   both parts are, an atomic token is below a join when it is below one part,
-  and atomic tokens compare constructor by constructor. Reflexivity (on
-  well-formed tokens) and transitivity are theorems (`Token.LE.refl`,
-  `Token.LE.trans`), so on well-formed tokens it is the least preorder with
-  these rules.
+  and atomic tokens compare constructor by constructor. It relates
+  well-formed tokens only (`Token.LE.wf`), reflexivity on them and
+  transitivity are theorems (`Token.LE.refl`, `Token.LE.trans`), so it is the
+  least preorder on well-formed tokens with these rules.
 
 The main lemmas are primality of atomic tokens (`Token.LE.atomic_join`) and
-that a well-formed token is below `bot` only if it is `bot`
-(`Token.WF.eq_bot`), so `x ≡ bot` is the decidable `x = bot`. -/
+that a token is below `bot` only if it is `bot` (`Token.LE.eq_bot`), so
+`x ≡ bot` is the decidable `x = bot`. -/
 
 namespace DomainSemantics
 
@@ -55,9 +55,9 @@ def Label.WF (Γ : List Term) : Label → Prop
 same former and judgementally equal components. -/
 inductive Label.Equiv (Γ : List Term) : Label → Label → Prop where
   | refl : l.WF Γ → Equiv Γ l l
-  | forallE : Γ ⊢ A ≡ A' : .sort u → A::Γ ⊢ B ≡ B' : .sort v →
+  | forallE : Γ ⊢ A ≡ A' : .sort u → A::Γ ⊢ B ≡ B' : .sort v → A'::Γ ⊢ B ≡ B' : .sort v →
     Equiv Γ (.forallE A B) (.forallE A' B')
-  | sigma : Γ ⊢ A ≡ A' : .sort u → A::Γ ⊢ B ≡ B' : .sort v →
+  | sigma : Γ ⊢ A ≡ A' : .sort u → A::Γ ⊢ B ≡ B' : .sort v → A'::Γ ⊢ B ≡ B' : .sort v →
     Equiv Γ (.sigma A B) (.sigma A' B')
   | id : Γ ⊢ A ≡ A' : .sort u → Γ ⊢ a ≡ a' : A → Γ ⊢ b ≡ b' : A →
     Equiv Γ (.id r A a b) (.id r A' a' b')
@@ -69,27 +69,34 @@ def Same (Γ : List Term) (A t B u : Term) : Prop :=
 
 theorem Same.refl (hΓ : ⊢ Γ) (ht : Γ ⊢ t : A) : Same Γ A t A t := ⟨ht, ht.isType hΓ⟩
 
-theorem Same.left : Same Γ A t B u → Same Γ A t A t
-  | ⟨ht, _, hA⟩ => ⟨ht.hasType.1, _, hA.hasType.1⟩
-
 theorem Same.symm : Same Γ A t B u → Same Γ B u A t
   | ⟨ht, _, hA⟩ => ⟨.defeqDF hA ht.symm, _, hA.symm⟩
 
 theorem Same.trans : Same Γ A t B u → Same Γ B u C v → Same Γ A t C v
   | ⟨ht, _, hA⟩, ⟨hu, _, hB⟩ => ⟨ht.trans (.defeqDF hA.symm hu), _, .trans' hA hB⟩
 
-theorem Label.Equiv.symm (hΓ : ⊢ Γ) : Equiv Γ l l' → Equiv Γ l' l
+theorem Label.Equiv.symm : Equiv Γ l l' → Equiv Γ l' l
   | .refl h => .refl h
-  | .forallE hA hB => .forallE hA.symm (hA.defeqDF_l hΓ hB.symm)
-  | .sigma hA hB => .sigma hA.symm (hA.defeqDF_l hΓ hB.symm)
+  | .forallE hA hB hB' => .forallE hA.symm hB'.symm hB.symm
+  | .sigma hA hB hB' => .sigma hA.symm hB'.symm hB.symm
   | .id hA ha hb => .id hA.symm (.defeqDF hA ha.symm) (.defeqDF hA hb.symm)
+
+theorem Label.Equiv.wf : Equiv Γ l l' → l.WF Γ ∧ l'.WF Γ
+  | .refl h => ⟨h, h⟩
+  | .forallE hA hB hB' | .sigma hA hB hB' =>
+    ⟨⟨⟨_, hA.hasType.1⟩, _, hB.hasType.1⟩, ⟨_, hA.hasType.2⟩, _, hB'.hasType.2⟩
+  | .id hA ha hb =>
+    ⟨⟨⟨_, hA.hasType.1⟩, ha.hasType.1, hb.hasType.1⟩,
+      ⟨_, hA.hasType.2⟩, .defeqDF hA ha.hasType.2, .defeqDF hA hb.hasType.2⟩
 
 theorem Label.Equiv.trans (hΓ : ⊢ Γ) : Equiv Γ l₁ l₂ → Equiv Γ l₂ l₃ → Equiv Γ l₁ l₃
   | .refl _, h | h, .refl _ => h
-  | .forallE hA hB, .forallE hA' hB' =>
-    .forallE (.trans' hA hA') (.trans' hB (hA.symm.defeqDF_l hΓ hB'))
-  | .sigma hA hB, .sigma hA' hB' =>
-    .sigma (.trans' hA hA') (.trans' hB (hA.symm.defeqDF_l hΓ hB'))
+  | .forallE hA hB₁ hB₁', .forallE hA' hB₂ hB₂' =>
+    .forallE (.trans' hA hA') (.trans' hB₁ (hA.symm.defeqDF_l hΓ hB₂))
+      (.trans' (hA'.defeqDF_l hΓ hB₁') hB₂')
+  | .sigma hA hB₁ hB₁', .sigma hA' hB₂ hB₂' =>
+    .sigma (.trans' hA hA') (.trans' hB₁ (hA.symm.defeqDF_l hΓ hB₂))
+      (.trans' (hA'.defeqDF_l hΓ hB₁') hB₂')
   | .id hA ha hb, .id hA' ha' hb' =>
     .id (.trans' hA hA') (ha.trans (.defeqDF hA.symm ha')) (hb.trans (.defeqDF hA.symm hb'))
 
@@ -166,39 +173,55 @@ theorem WF.sup (hx : x.WF Γ) (hy : y.WF Γ) : (Token.sup x y).WF Γ := by
 
 /-- The order on tokens, in cut-free form (`observations.tex`, Definition 2.3).
 Heads compare by label, keys up to `Same`, the contents of acceptances up to
-equivalence, and rows contravariantly in the input. -/
+equivalence, and rows contravariantly in the input. It relates well-formed tokens
+only (`LE.wf`): the constructors that form a token carry its side conditions. -/
 inductive LE (Γ : List Term) : Token → Token → Prop where
-  | bot : LE Γ bot y
-  | join : LE Γ x z → LE Γ y z → LE Γ (join x y) z
-  | inl : LE Γ x y → LE Γ x (join y z)
-  | inr : LE Γ x z → LE Γ x (join y z)
+  | bot : y.WF Γ → LE Γ bot y
+  | join : LE Γ x z → LE Γ y z → x ≠ bot → y ≠ bot → LE Γ (join x y) z
+  | inl : LE Γ x y → (Token.join y z).WF Γ → LE Γ x (join y z)
+  | inr : LE Γ x z → (Token.join y z).WF Γ → LE Γ x (join y z)
   | head : Label.Equiv Γ l l' → LE Γ (head l) (head l')
   | accept : Same Γ A t B u → LE Γ x x' → LE Γ x' x → LE Γ (accept A t x) (accept B u x')
-  | left : LE Γ x y → LE Γ (left x) (left y)
-  | right : LE Γ x y → LE Γ (right x) (right y)
-  | row : Same Γ A t B u → LE Γ x' x → LE Γ y y' → LE Γ (row A t x y) (row B u x' y')
+  | left : LE Γ x y → x.Atomic → y.Atomic → LE Γ (left x) (left y)
+  | right : LE Γ x y → x.Atomic → y.Atomic → LE Γ (right x) (right y)
+  | row : Same Γ A t B u → LE Γ x' x → LE Γ y y' → y.Atomic → y'.Atomic →
+    LE Γ (row A t x y) (row B u x' y')
 
 /-- Equivalence of tokens: below each other. -/
 def Equiv (Γ : List Term) (x y : Token) : Prop := LE Γ x y ∧ LE Γ y x
 
 namespace LE
 
+theorem wf (h : LE Γ x y) : x.WF Γ ∧ y.WF Γ := by
+  induction h with
+  | bot hy => exact ⟨.bot, hy⟩
+  | join _ _ hx hy ih₁ ih₂ => exact ⟨.join ih₁.1 ih₂.1 hx hy, ih₁.2⟩
+  | inl _ hj ih | inr _ hj ih => exact ⟨ih.1, hj⟩
+  | head el => exact ⟨.head el.wf.1, .head el.wf.2⟩
+  | accept s _ _ ih => exact ⟨.accept s.1.hasType.1 ih.1, .accept s.symm.1.hasType.1 ih.2⟩
+  | left _ hx hy ih => exact ⟨.left ih.1 hx, .left ih.2 hy⟩
+  | right _ hx hy ih => exact ⟨.right ih.1 hx, .right ih.2 hy⟩
+  | row s _ _ hy hy' ihi iho =>
+    exact ⟨.row s.1.hasType.1 ihi.2 iho.1 hy, .row s.symm.1.hasType.1 ihi.1 iho.2 hy'⟩
+
 theorem refl (hΓ : ⊢ Γ) (hx : x.WF Γ) : LE Γ x x := by
   induction hx with
   | head h => exact .head (.refl h)
   | accept ht _ ih => exact .accept (.refl hΓ ht) ih ih
-  | left _ _ ih => exact .left ih
-  | right _ _ ih => exact .right ih
-  | row ht _ _ _ ih₁ ih₂ => exact .row (.refl hΓ ht) ih₁ ih₂
-  | bot => exact .bot
-  | join _ _ _ _ ih₁ ih₂ => exact .join (.inl ih₁) (.inr ih₂)
+  | left _ hx ih => exact .left ih hx hx
+  | right _ hx ih => exact .right ih hx hx
+  | row ht _ _ hy ih₁ ih₂ => exact .row (.refl hΓ ht) ih₁ ih₂ hy hy
+  | bot => exact .bot .bot
+  | join h₁ h₂ hx hy ih₁ ih₂ =>
+    have hj := WF.join h₁ h₂ hx hy
+    exact .join (.inl ih₁ hj) (.inr ih₂ hj) hx hy
 
 theorem join_inv (h : LE Γ (.join x y) z) : LE Γ x z ∧ LE Γ y z := by
   generalize e : Token.join x y = w at h
   induction h with
   | join h₁ h₂ => cases e; exact ⟨h₁, h₂⟩
-  | inl _ ih => obtain ⟨h₁, h₂⟩ := ih e; exact ⟨.inl h₁, .inl h₂⟩
-  | inr _ ih => obtain ⟨h₁, h₂⟩ := ih e; exact ⟨.inr h₁, .inr h₂⟩
+  | inl _ hj ih => obtain ⟨h₁, h₂⟩ := ih e; exact ⟨.inl h₁ hj, .inl h₂ hj⟩
+  | inr _ hj ih => obtain ⟨h₁, h₂⟩ := ih e; exact ⟨.inr h₁ hj, .inr h₂ hj⟩
   | _ => cases e
 
 /-- **Primality**: an atomic token below a join is below one of its parts. -/
@@ -208,30 +231,38 @@ theorem atomic_join (hx : x.Atomic) (h : LE Γ x (.join y z)) : LE Γ x y ∨ LE
   | inl h => exact .inl h
   | inr h => exact .inr h
 
-theorem atomic_join_iff (hx : x.Atomic) : LE Γ x (.join y z) ↔ LE Γ x y ∨ LE Γ x z :=
-  ⟨atomic_join hx, (·.elim .inl .inr)⟩
+theorem atomic_join_iff (hx : x.Atomic) (hj : (Token.join y z).WF Γ) :
+    LE Γ x (.join y z) ↔ LE Γ x y ∨ LE Γ x z :=
+  ⟨atomic_join hx, (·.elim (.inl · hj) (.inr · hj))⟩
 
-theorem bot_inv (h : LE Γ x .bot) : LE Γ x y := by
-  generalize e : Token.bot = w at h
+/-- A token is below `bot` only if it is `bot`. -/
+theorem eq_bot (h : LE Γ x .bot) : x = .bot := by
+  generalize e : Token.bot = b at h ⊢
   induction h with
-  | bot => exact .bot
-  | join _ _ ih₁ ih₂ => exact .join (ih₁ e) (ih₂ e)
+  | bot => exact e
+  | join _ _ hx _ ih => subst e; cases hx (ih rfl)
   | _ => cases e
+
+theorem bot_inv (h : LE Γ x .bot) (hy : y.WF Γ) : LE Γ x y := h.eq_bot ▸ .bot hy
 
 /-- To map the tokens above an atomic token, it suffices to map the atomic ones. -/
 theorem of_atomic_right (hy : y.Atomic) (H : ∀ {z}, z.Atomic → LE Γ y z → LE Γ x z)
     (h : LE Γ y z) : LE Γ x z := by
   induction z with
-  | join _ _ ih₁ ih₂ => obtain h | h := atomic_join hy h; exacts [.inl (ih₁ h), .inr (ih₂ h)]
+  | join _ _ ih₁ ih₂ =>
+    have hj := h.wf.2
+    obtain h | h := atomic_join hy h; exacts [.inl (ih₁ h) hj, .inr (ih₂ h) hj]
   | bot => cases h <;> cases hy
   | _ => exact H trivial h
 
 /-- To map the tokens below a token, it suffices to map the atomic ones. -/
-theorem of_atomic_left (H : ∀ {w}, w.Atomic → LE Γ w x → LE Γ w y) (h : LE Γ w x) :
-    LE Γ w y := by
+theorem of_atomic_left (hy : y.WF Γ) (H : ∀ {w}, w.Atomic → LE Γ w x → LE Γ w y)
+    (h : LE Γ w x) : LE Γ w y := by
   induction w with
-  | bot => exact .bot
-  | join _ _ ih₁ ih₂ => exact .join (ih₁ (join_inv h).1) (ih₂ (join_inv h).2)
+  | bot => exact .bot hy
+  | join _ _ ih₁ ih₂ =>
+    let .join _ _ hx hy := h.wf.1
+    exact .join (ih₁ (join_inv h).1) (ih₂ (join_inv h).2) hx hy
   | _ => exact H trivial h
 
 /-- Transitivity, with precomposition carried along: the contravariant
@@ -240,67 +271,61 @@ on the left as a map out of the middle token. -/
 theorem trans_aux (hΓ : ⊢ Γ) (h : LE Γ x y) :
     (∀ {z}, LE Γ y z → LE Γ x z) ∧ ∀ {w}, LE Γ w x → LE Γ w y := by
   induction h with
-  | bot => exact ⟨fun _ => .bot, bot_inv⟩
-  | join _ _ ih₁ ih₂ =>
-    refine ⟨fun hz => .join (ih₁.1 hz) (ih₂.1 hz), of_atomic_left fun ha h => ?_⟩
+  | bot hy => exact ⟨fun hz => .bot hz.wf.2, (bot_inv · hy)⟩
+  | join h₁ _ hx hy ih₁ ih₂ =>
+    refine ⟨fun hz => .join (ih₁.1 hz) (ih₂.1 hz) hx hy, of_atomic_left h₁.wf.2 ?_⟩
+    intro _ ha h
     cases h with | inl h => exact ih₁.2 h | inr h => exact ih₂.2 h | _ => cases ha
-  | inl _ ih => exact ⟨fun hz => ih.1 (join_inv hz).1, fun hw => .inl (ih.2 hw)⟩
-  | inr _ ih => exact ⟨fun hz => ih.1 (join_inv hz).2, fun hw => .inr (ih.2 hw)⟩
+  | inl _ hj ih => exact ⟨fun hz => ih.1 (join_inv hz).1, fun hw => .inl (ih.2 hw) hj⟩
+  | inr _ hj ih => exact ⟨fun hz => ih.1 (join_inv hz).2, fun hw => .inr (ih.2 hw) hj⟩
   | head el =>
-    refine ⟨of_atomic_right trivial ?_, of_atomic_left ?_⟩
+    refine ⟨of_atomic_right trivial ?_, of_atomic_left (.head el.wf.2) ?_⟩
     · exact fun ha (.head el') => .head (el.trans hΓ el')
     · exact fun ha (.head el') => .head (el'.trans hΓ el)
-  | accept s _ _ ih₁ ih₂ =>
-    refine ⟨of_atomic_right trivial ?_, of_atomic_left ?_⟩
+  | accept s b₁ b₂ ih₁ ih₂ =>
+    refine ⟨of_atomic_right trivial ?_, of_atomic_left (LE.accept s b₁ b₂).wf.2 ?_⟩
     · exact fun ha (.accept s' b₁ b₂) => .accept (s.trans s') (ih₁.1 b₁) (ih₂.2 b₂)
     · exact fun ha (.accept s' b₁ b₂) => .accept (s'.trans s) (ih₁.2 b₁) (ih₂.1 b₂)
-  | left _ ih =>
-    refine ⟨of_atomic_right trivial ?_, of_atomic_left ?_⟩
-    · exact fun ha (.left b) => .left (ih.1 b)
-    · exact fun ha (.left b) => .left (ih.2 b)
-  | right _ ih =>
-    refine ⟨of_atomic_right trivial ?_, of_atomic_left ?_⟩
-    · exact fun ha (.right b) => .right (ih.1 b)
-    · exact fun ha (.right b) => .right (ih.2 b)
-  | row s _ _ ihi iho =>
-    refine ⟨of_atomic_right trivial ?_, of_atomic_left ?_⟩
-    · exact fun ha (.row s' bi bo) => .row (s.trans s') (ihi.2 bi) (iho.1 bo)
-    · exact fun ha (.row s' bi bo) => .row (s'.trans s) (ihi.1 bi) (iho.2 bo)
+  | left b hx hy ih =>
+    refine ⟨of_atomic_right trivial ?_, of_atomic_left (LE.left b hx hy).wf.2 ?_⟩
+    · exact fun ha (.left b _ hz) => .left (ih.1 b) hx hz
+    · exact fun ha (.left b hw _) => .left (ih.2 b) hw hy
+  | right b hx hy ih =>
+    refine ⟨of_atomic_right trivial ?_, of_atomic_left (LE.right b hx hy).wf.2 ?_⟩
+    · exact fun ha (.right b _ hz) => .right (ih.1 b) hx hz
+    · exact fun ha (.right b hw _) => .right (ih.2 b) hw hy
+  | row s bi bo hy hy' ihi iho =>
+    refine ⟨of_atomic_right trivial ?_, of_atomic_left (LE.row s bi bo hy hy').wf.2 ?_⟩
+    · exact fun ha (.row s' bi bo _ hz) => .row (s.trans s') (ihi.2 bi) (iho.1 bo) hy hz
+    · exact fun ha (.row s' bi bo hw _) => .row (s'.trans s) (ihi.1 bi) (iho.2 bo) hw hy'
 
 theorem trans (hΓ : ⊢ Γ) (h₁ : LE Γ x y) (h₂ : LE Γ y z) : LE Γ x z := (trans_aux hΓ h₁).1 h₂
 
-theorem le_sup_left (hΓ : ⊢ Γ) (hx : x.WF Γ) : LE Γ x (sup x y) := by
+theorem le_sup_left (hΓ : ⊢ Γ) (hx : x.WF Γ) (hy : y.WF Γ) : LE Γ x (sup x y) := by
   obtain rfl | ex := Decidable.em (x = .bot)
-  · exact .bot
+  · exact .bot hy
   obtain rfl | ey := Decidable.em (y = .bot)
   · exact sup_bot_right ▸ .refl hΓ hx
-  exact sup_of_ne ex ey ▸ .inl (.refl hΓ hx)
+  exact sup_of_ne ex ey ▸ .inl (.refl hΓ hx) (.join hx hy ex ey)
 
-theorem le_sup_right (hΓ : ⊢ Γ) (hy : y.WF Γ) : LE Γ y (sup x y) := by
+theorem le_sup_right (hΓ : ⊢ Γ) (hx : x.WF Γ) (hy : y.WF Γ) : LE Γ y (sup x y) := by
   obtain rfl | ex := Decidable.em (x = .bot)
   · exact .refl hΓ hy
   obtain rfl | ey := Decidable.em (y = .bot)
-  · exact .bot
-  exact sup_of_ne ex ey ▸ .inr (.refl hΓ hy)
+  · exact .bot (sup_bot_right ▸ hx)
+  exact sup_of_ne ex ey ▸ .inr (.refl hΓ hy) (.join hx hy ex ey)
 
 theorem sup_le (hx : LE Γ x z) (hy : LE Γ y z) : LE Γ (sup x y) z := by
   obtain rfl | ex := Decidable.em (x = .bot)
   · exact hy
   obtain rfl | ey := Decidable.em (y = .bot)
   · exact sup_bot_right ▸ hx
-  exact sup_of_ne ex ey ▸ .join hx hy
+  exact sup_of_ne ex ey ▸ .join hx hy ex ey
 
 end LE
 
-/-- A well-formed token is below `bot` only if it is `bot`. -/
-theorem WF.eq_bot (hx : x.WF Γ) (h : LE Γ x .bot) : x = .bot := by
-  induction hx with
-  | bot => rfl
-  | join _ _ ha _ iha => let .join h _ := h; cases ha (iha h)
-  | _ => cases h
-
-theorem WF.equiv_bot (hx : x.WF Γ) : Equiv Γ x .bot ↔ x = .bot :=
-  ⟨fun h => hx.eq_bot h.1, by rintro rfl; exact ⟨.bot, .bot⟩⟩
+theorem equiv_bot : Equiv Γ x .bot ↔ x = .bot :=
+  ⟨fun h => h.1.eq_bot, by rintro rfl; exact ⟨.bot .bot, .bot .bot⟩⟩
 
 theorem Equiv.refl (hΓ : ⊢ Γ) (hx : x.WF Γ) : Equiv Γ x x := ⟨.refl hΓ hx, .refl hΓ hx⟩
 
@@ -359,39 +384,33 @@ theorem WF.rows (ht : Γ ⊢ t : A) (hw : w.WF Γ) (h : y.WF Γ) : (Token.rows A
 
 theorem LE.lefts (h : LE Γ x y) : LE Γ (Token.lefts x) (Token.lefts y) := by
   induction h with
-  | bot => exact .bot
-  | join _ _ ih₁ ih₂ => exact .join ih₁ ih₂
-  | inl _ ih => exact .inl ih
-  | inr _ ih => exact .inr ih
-  | _ => exact .left (by constructor <;> assumption)
+  | bot hy => exact .bot hy.lefts
+  | join _ _ hx hy ih₁ ih₂ => exact .join ih₁ ih₂ (mt lefts_eq_bot.1 hx) (mt lefts_eq_bot.1 hy)
+  | inl _ hj ih => exact .inl ih hj.lefts
+  | inr _ hj ih => exact .inr ih hj.lefts
+  | _ => exact .left (by constructor <;> assumption) trivial trivial
 
 theorem LE.rights (h : LE Γ x y) : LE Γ (Token.rights x) (Token.rights y) := by
   induction h with
-  | bot => exact .bot
-  | join _ _ ih₁ ih₂ => exact .join ih₁ ih₂
-  | inl _ ih => exact .inl ih
-  | inr _ ih => exact .inr ih
-  | _ => exact .right (by constructor <;> assumption)
+  | bot hy => exact .bot hy.rights
+  | join _ _ hx hy ih₁ ih₂ => exact .join ih₁ ih₂ (mt rights_eq_bot.1 hx) (mt rights_eq_bot.1 hy)
+  | inl _ hj ih => exact .inl ih hj.rights
+  | inr _ hj ih => exact .inr ih hj.rights
+  | _ => exact .right (by constructor <;> assumption) trivial trivial
 
 /-- Rows are monotone in the output, and antitone in the input. -/
 theorem LE.rows (s : Same Γ A t B u) (hw : LE Γ w' w) (h : LE Γ y y') :
     LE Γ (Token.rows A t w y) (Token.rows B u w' y') := by
+  have hu := s.symm.1.hasType.1
+  have hw' := hw.wf.1
   induction h with
-  | bot => exact .bot
-  | join _ _ ih₁ ih₂ => exact .join ih₁ ih₂
-  | inl _ ih => exact .inl ih
-  | inr _ ih => exact .inr ih
-  | _ => exact .row s hw (by constructor <;> assumption)
+  | bot hy => exact .bot (WF.rows hu hw' hy)
+  | join _ _ hx hy ih₁ ih₂ => exact .join ih₁ ih₂ (mt rows_eq_bot.1 hx) (mt rows_eq_bot.1 hy)
+  | inl _ hj ih => exact .inl ih (WF.rows hu hw' hj)
+  | inr _ hj ih => exact .inr ih (WF.rows hu hw' hj)
+  | _ => exact .row s hw (by constructor <;> assumption) trivial trivial
 
 /-! ## Realizers -/
-
-/-- An accepted token carries a typed key and is below itself. -/
-theorem LE.accept_left (hΓ : ⊢ Γ) (h : LE Γ (.accept A t x) T) : Same Γ A t A t ∧ LE Γ x x := by
-  generalize e : Token.accept A t x = a at h
-  induction h with
-  | inl _ ih | inr _ ih => exact ih e
-  | accept s b₁ b₂ => cases e; exact ⟨s.left, b₁.trans hΓ b₂⟩
-  | _ => cases e
 
 /-- `HasType Γ x T t A`: the token `x` realizes `t : A` in the type `T`, that is, `x` is
 equivalent to a join of tokens that `T` accepts at the key `(A, t)` (`observations.tex`,
@@ -427,5 +446,5 @@ theorem HasType.move (hΓ : ⊢ Γ) (s : Same Γ B u A t) (h : HasType Γ x T t 
   | join _ _ ih₁ ih₂ => exact .join (ih₁ s) (ih₂ s)
   | equiv _ h₁ h₂ ih => exact .equiv (ih s) h₁ h₂
   | accept h
-  have hx := (h.accept_left hΓ).2
-  exact .accept ((LE.accept s hx hx).trans hΓ h)
+  let .accept _ hx := h.wf.1
+  exact .accept ((LE.accept s (.refl hΓ hx) (.refl hΓ hx)).trans hΓ h)
