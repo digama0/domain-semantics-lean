@@ -19,21 +19,31 @@ namespace DomainSemantics
 open Token
 
 /-- An admissible valuation of `Γ` at `Δ`, along two definitionally equal substitutions `σ`
-and `σ'` typing `Γ` at `Δ`: each `ρ i` realizes `σ i` and `σ' i` at observations of the type
-of the `i`th variable. A single admissible valuation is the diagonal `Adm Δ Γ σ σ ρ`. -/
+and `σ'` typing `Γ` at `Δ`: each `ρ i` realizes `σ i` at an observation of the type of the
+`i`th variable that it has at both substitutions. A single admissible valuation is the diagonal
+`Adm Δ Γ σ σ ρ`. -/
 structure Adm (Δ Γ : List Term) (σ σ' : Subst) (ρ : Valuation) : Prop where
   ctx : ⊢ Δ
   stage : Ctx.SubstEq Δ σ σ' Γ
   wf : ρ.WF Δ
-  lookup_l : ∀ {i A}, Lookup Γ i A → ∃ T, Interp Δ σ ρ A T ∧ HasType Δ (σ i) (A.subst σ) (ρ i) T
-  lookup_r : ∀ {i A}, Lookup Γ i A →
-    ∃ T, Interp Δ σ' ρ A T ∧ HasType Δ (σ' i) (A.subst σ') (ρ i) T
+  lookup : ∀ {i A}, Lookup Γ i A →
+    ∃ T, Interp Δ σ ρ A T ∧ Interp Δ σ' ρ A T ∧ HasType Δ (σ i) (A.subst σ) (ρ i) T
+
+/-- The realizer of a variable at the other substitution. -/
+theorem Adm.lookup_r (h : Adm Δ Γ σ σ' ρ) (hl : Lookup Γ i A) :
+    ∃ T, Interp Δ σ ρ A T ∧ Interp Δ σ' ρ A T ∧ HasType Δ (σ' i) (A.subst σ') (ρ i) T :=
+  have ⟨T, h₁, h₂, hT⟩ := h.lookup hl
+  have ⟨_, hA⟩ := h.stage.wf.lookup hl
+  have hAA := hA.subst' h.ctx h.stage
+  ⟨T, h₁, h₂, hT.move h.ctx ⟨.defeqDF hAA (h.stage.lookup hl).symm, _, hAA.symm⟩⟩
 
 theorem Adm.symm (h : Adm Δ Γ σ σ' ρ) : Adm Δ Γ σ' σ ρ :=
-  ⟨h.ctx, h.stage.symm h.ctx, h.wf, h.lookup_r, h.lookup_l⟩
+  ⟨h.ctx, h.stage.symm h.ctx, h.wf, fun hl =>
+    have ⟨T, h₁, h₂, hT⟩ := h.lookup_r hl
+    ⟨T, h₂, h₁, hT⟩⟩
 
 theorem Adm.left (h : Adm Δ Γ σ σ' ρ) : Adm Δ Γ σ σ ρ :=
-  ⟨h.ctx, h.stage.left, h.wf, h.lookup_l, h.lookup_l⟩
+  ⟨h.ctx, h.stage.left, h.wf, fun hl => have ⟨T, h₁, _, hT⟩ := h.lookup hl; ⟨T, h₁, h₁, hT⟩⟩
 
 theorem Adm.right (h : Adm Δ Γ σ σ' ρ) : Adm Δ Γ σ' σ' ρ := h.symm.left
 
