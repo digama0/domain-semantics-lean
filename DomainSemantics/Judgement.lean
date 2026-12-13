@@ -62,8 +62,8 @@ theorem SoundTy.of_eq (hΓ : ⊢ Γ) (hs : Γ ⊢ t ≡ t' : A) (he : SoundEq Γ
     (h : SoundTy Γ t A) : SoundTy Γ t' A := fun _ _ _ hA _ hx => by
   have ⟨y, T, hy, hxy, hT, hyT⟩ := h hA ((he hA).2 hx)
   have ⟨_, hAty⟩ := hs.isType hΓ
-  have s : Same _ _ _ _ _ := ⟨(hs.subst hA.ctx hA.stage).symm, _, hAty.subst hA.ctx hA.stage⟩
-  exact ⟨y, T, (he hA).1 hy, hxy, hT, hyT.move hA.ctx s⟩
+  refine ⟨y, T, (he hA).1 hy, hxy, hT, hyT.move hA.ctx ?_⟩
+  exact ⟨(hs.subst hA.ctx hA.stage).symm, _, hAty.subst hA.ctx hA.stage⟩
 
 /-- The semantic judgement: `t` and `t'` agree, and `t` is semantically typed. -/
 structure Sound (Γ : List Term) (t t' A : Term) : Prop where
