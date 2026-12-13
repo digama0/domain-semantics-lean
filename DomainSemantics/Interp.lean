@@ -8,9 +8,10 @@ valuation `ρ`.  It is `popl27`'s `LE_Interp`, with two changes.
 
 * It carries a stage.  `Γ` is the context the term lives in, `Δ` the
   context the shape's labels live in, and `σ` a substitution from `Γ` to
-  `Δ`.  This is intgrah's presheaf structure, spelled out
-  syntactically: the "presheaf over contexts" is the family of relations
-  indexed by `(Δ, σ)`, and naturality is the substitution lemma.
+  `Δ`.  The context `Δ` never moves: shapes at different contexts are
+  unrelated, one glued model per context, so there is no reindexing of
+  shapes and no naturality to prove.  Substitution acts on the term only
+  (`Interp.of_substTerm`).
 * Every binder rule extends the stage with a **label term** as well as the
   valuation with a shape.  For `lam` and `forallE` the label comes from the
   graph entry, which is exactly what the gluing gives us; for `natCase` and
@@ -29,10 +30,9 @@ read a component off a pair shape exactly as `app` reads an output off a
 
 After the relation's own theory comes what a *stage* has to satisfy for it
 to be of use: admissibility `Adm`, the three valuation relations it is
-bounded by, and the semantic side conditions that `Interp.to_substTerm`
-needs and the subject's syntax does not supply (`IsTypeAt`, `PinApp` and
-`PinSnd`, collected per former as `Term.Pinned`).  All of them are stated
-without `SoundTy`, which is what keeps this file below soundness. -/
+bounded by, and `CodeAt` and `TypedAt`, the halves of semantic typing
+read at a stage.  All of them are stated without `SoundTy`, which is what
+keeps this file below soundness. -/
 
 namespace DomainSemantics
 
@@ -51,14 +51,6 @@ def Valuation.push (ρ : Valuation) (u : TShape) : Valuation
 
 /-- Drop the head, for going under a binder in the context. -/
 def Valuation.tail (ro : Valuation) : Valuation := fun i => ro (i+1)
-
-/-- Reindex a valuation along a substitution of the stage: the action of
-the presheaf on morphisms, which for us is `Shape.subst` slotwise. -/
-def Valuation.subst (ro : Valuation) (tau : Subst) : Valuation := fun i => (ro i).subst tau
-
-@[simp] theorem Valuation.subst_push {ro : Valuation} {tau u} :
-    (ro.push u).subst tau = (ro.subst tau).push (u.subst tau) := by
-  funext i; cases i <;> rfl
 
 /-- Pointwise order on valuations, at a stage, **over `Γ`'s variables
 only**.  A `Valuation` is a total function, so it has slots past the end
@@ -90,10 +82,6 @@ theorem Valuation.WF.push {Δ Γ : List Term} {A : Term} {ρ : Valuation} {u : T
     (h : ρ.WF Δ Γ) (hu : u.WF Δ) : (ρ.push u).WF Δ (A :: Γ)
   | _, _, .zero => hu
   | _, _, .succ hlk => h hlk
-
-theorem Valuation.WF.subst {Δ Θ Γ : List Term} {τ : Subst} (hΘ : ⊢ Θ)
-    (W : Ctx.SubstEq Θ τ τ Δ) {ρ : Valuation} (h : ρ.WF Δ Γ) :
-    (ρ.subst τ).WF Θ Γ := fun {_ _} hlk => (h hlk).subst hΘ W
 
 /-! ## Total-level shapes for the atoms -/
 
@@ -128,8 +116,9 @@ inductive Interp (Δ : List Term) : List Term → Term → Subst → Valuation �
 
   Taking the type from the shape rather than as a free parameter is what
   pins the lookup at every well-formed valuation, admissible or not.
-  Naming it in `Δ` rather than in `Γ` is also what makes `Interp.subst` an
-  equivalence: a substitution in the term leaves the label's type alone.
+  Naming it in `Δ` rather than in `Γ` is also what lets the substitution
+  lemma for terms go through: a substitution in the term leaves the label's
+  type alone.
 
   The lookup is `TEvaluates`, over `TShape`s, not the level-indexed
   `ShapeFun.Eval`: the input and output of a lookup in a *bigger* graph
@@ -141,22 +130,26 @@ inductive Interp (Δ : List Term) : List Term → Term → Subst → Valuation �
     Interp Δ Γ a σ ρ x →
     TEvaluates Δ g A (a.subst σ) x y →
     TShape.LE Δ m y →
-    -- the label types the argument, *stably*: this is what makes the clause
-    -- stage-invariant, and the only place the lookup's type is pinned
-    Stable Δ Γ σ a A →
+    -- the label types the argument at the stage: the only place the
+    -- lookup's type is pinned
+    Δ ⊢ a.subst σ : A →
     Interp Δ Γ (.app F a) σ ρ m
-  /-- The binder rule.  The shape is labelled by the domain `A[σ]`, and
-  each entry of the graph is a *probe*: a label term `e.tm` at a type
-  definitionally equal to the domain (part of `Shape.WF`), an input typed
-  at the domain shape (`popl27`'s `HasDom`, and what makes the extended
-  valuation admissible), and the body's interpretation at the stage
-  extended by that term.  The premises
+  /-- The binder rule.  The shape is labelled by the domain `A[σ]`, whose
+  approximant `d` is a type and a code naming `A[σ]`, and each entry of
+  the graph is a *probe*: a label term `e.tm` at a type definitionally
+  equal to the domain (part of `Shape.WF`), an input typed at `d`
+  (`popl27`'s `HasDom`), and the body's interpretation at the stage
+  extended by that term.  The input's typing and `d`'s code make the
+  entry a `TShape.Slot`, so the extended stage is admissible by the
+  clause alone, as it is for the slot premises of `pair`, `Y` and `tr`
+  and for `forallE` and `sigma`, whose `Shape.WF` holds the code.  The premises
   are kept separate rather than conjoined, so that the nested `Interp`
   occurrence stays under `∀` and `→` only and the kernel accepts the
   definition. -/
   | lam {n} {g : ShapeFun n} {d : TShape} {A b : Term} :
     Interp Δ Γ A σ ρ d →
     TShape.HasType Δ d TShape.type →
+    TShape.WF Δ d (A.subst σ) →
     Shape.WF Δ (Shape.lam (A.subst σ) g) →
     (∀ e ∈ g, TShape.Named Δ d e.inp.T e.tm) →
     (∀ e ∈ g, Interp Δ (A :: Γ) b (σ.cons e.tm) (ρ.push e.inp.T) e.out.T) →
@@ -218,7 +211,6 @@ inductive Interp (Δ : List Term) : List Term → Term → Subst → Valuation �
       Interp Δ Γ p σ ρ (Shape.T (n := n+1) (ShapeS.pair A₀ a₀ x y)) →
       Δ ⊢ a₀ ≡ (Term.fst p).subst σ : A₀ →
       TShape.LE Δ m (Shape.T y) →
-      Stable Δ Γ σ (Term.fst p) A₀ →
       Interp Δ Γ (.snd p) σ ρ m
   /-- The equation is what the `succ` branch also carries, and for the same
   reason: the *type* of a `natCase` is `C[M]`, and the branch's value is
@@ -232,10 +224,12 @@ inductive Interp (Δ : List Term) : List Term → Term → Subst → Valuation �
     Interp Δ Γ (.natCase C M a b) σ ρ m
   /-- There is no syntactic predecessor former, so the label term for the
   body's binder is supplied as a premise, together with the definitional
-  equation that makes it the right one. -/
+  equation that makes it the right one and the predecessor's slot at
+  `nat`, which makes the extended stage admissible. -/
   | natCase_succ {n} {v : Shape n} {t : Term} :
     Interp Δ Γ M σ ρ (Shape.T (n := n+1) v.succ) →
     Δ ⊢ M.subst σ ≡ .succ t : .nat →
+    TShape.Slot Δ .nat .nat t v.T →
     Interp Δ (.nat :: Γ) b (σ.cons t) (ρ.push v.T) m →
     (Γ ⊢ M : Term.nat) →
     Interp Δ Γ (.natCase C M a b) σ ρ m
@@ -317,10 +311,10 @@ theorem Interp.wf {Δ Γ : List Term} {t : Term} {σ ρ m}
   induction H with
   | bot => exact .bot
   | bvar _ h | sort h | unit h | nat h | zero h | succ _ h
-  | app _ _ _ h | lam _ _ _ _ _ h | forallE _ _ _ _ _ h | id h | refl h | tr h
+  | app _ _ _ h | lam _ _ _ _ _ _ h | forallE _ _ _ _ _ h | id h | refl h | tr h
   | sigma _ _ _ _ _ h | pair _ _ _ _ _ _ _ _ h | fst _ h | snd _ _ h => exact h.wf
   -- the eliminators read `m` off a subderivation, so the bound is there
-  | natCase_zero _ _ _ _ _ ih | natCase_succ _ _ _ _ _ ih
+  | natCase_zero _ _ _ _ _ ih | natCase_succ _ _ _ _ _ _ ih
   | Y _ _ _ _ _ _ _ _ _ ih => exact ih
 
 theorem Interp.mono (hΔ : ⊢ Δ) {Γ : List Term} {t : Term} {σ ρ} {m m' : TShape}
@@ -338,7 +332,7 @@ theorem Interp.mono (hΔ : ⊢ Δ) {Γ : List Term} {t : Term} {σ ρ} {m m' : T
   | zero h1 => exact .zero (h.trans hΔ h1)
   | succ hv h1 => exact .succ hv (h.trans hΔ h1)
   | app hF ha hev h1 hty => exact .app hF ha hev (h.trans hΔ h1) hty
-  | lam hA hd hwf hNV hbody h1 hAt => exact .lam hA hd hwf hNV hbody (h.trans hΔ h1) hAt
+  | lam hA hd hc hwf hNV hbody h1 hAt => exact .lam hA hd hc hwf hNV hbody (h.trans hΔ h1) hAt
   | forallE hA hd hwf hNV hbody h1 hAt hBt =>
     exact .forallE hA hd hwf hNV hbody (h.trans hΔ h1) hAt hBt
   | sigma hA hd hwf hNV hbody h1 hAt hBt =>
@@ -346,9 +340,9 @@ theorem Interp.mono (hΔ : ⊢ Δ) {Γ : List Term} {t : Term} {σ ρ} {m m' : T
   | pair ha hb hA hd hslot hwf hcode hcty h1 hAt hat =>
     exact .pair ha hb hA hd hslot hwf hcode hcty (h.trans hΔ h1) hAt hat
   | fst hp h1 => exact .fst hp (h.trans hΔ h1)
-  | snd hp hlab h1 hty => exact .snd hp hlab (h.trans hΔ h1) hty
+  | snd hp hlab h1 => exact .snd hp hlab (h.trans hΔ h1)
   | natCase_zero hM hz _ hMt _ iha => exact .natCase_zero hM hz (iha h) hMt
-  | natCase_succ hM heq _ hMt _ ihb => exact .natCase_succ hM heq (ihb h) hMt
+  | natCase_succ hM heq hsl _ hMt _ ihb => exact .natCase_succ hM heq hsl (ihb h) hMt
   | Y hself hA hdty hslot _ hAt hYt _ _ ihb => exact .Y hself hA hdty hslot (ihb h) hAt hYt
   | id h1 hAt hat hbt => exact .id (h.trans hΔ h1) hAt hat hbt
   | refl h1 => exact .refl (h.trans hΔ h1)
@@ -367,8 +361,8 @@ theorem Interp.mono_val {Γ : List Term} {t : Term} {σ} {ρ ρ' : Valuation} {m
   | zero h1 => exact .zero h1
   | succ _ h1 ihv => exact .succ (ihv hρ) h1
   | app _ _ hev h1 hty ihF iha => exact .app (ihF hρ) (iha hρ) hev h1 hty
-  | lam _ hd hwf hNV _ h1 hAt ihA ihbody =>
-    refine .lam (ihA hρ) hd hwf hNV (fun e he => ?_) h1 hAt
+  | lam _ hd hc hwf hNV _ h1 hAt ihA ihbody =>
+    refine .lam (ihA hρ) hd hc hwf hNV (fun e he => ?_) h1 hAt
     exact ihbody e he (Valuation.LE.push.2 ⟨hρ, .refl (hwf.2.2.1.1 e he).2.2.1⟩)
   | forallE _ hd hwf hNV _ h1 hAt hBt ihA ihbody =>
     refine .forallE (ihA hρ) hd hwf hNV (fun e he => ?_) h1 hAt hBt
@@ -381,10 +375,10 @@ theorem Interp.mono_val {Γ : List Term} {t : Term} {σ} {ρ ρ' : Valuation} {m
     refine .pair (iha hρ) (ihb hρ) (ihA hρ) hd hslot hwf ?_ hcty h1 hAt hat
     exact ihcode (Valuation.LE.push.2 ⟨hρ, .refl (TShape.WF.T.2 hwf.2.2.2.1)⟩)
   | fst _ h1 ihp => exact .fst (ihp hρ) h1
-  | snd _ hq h1 hty ihp => exact .snd (ihp hρ) hq h1 hty
+  | snd _ hq h1 ihp => exact .snd (ihp hρ) hq h1
   | natCase_zero _ hz _ hMt ihM iha => exact .natCase_zero (ihM hρ) hz (iha hρ) hMt
-  | natCase_succ hM heq _ hMt ihM ihb =>
-    refine .natCase_succ (ihM hρ) heq ?_ hMt
+  | natCase_succ hM heq hsl _ hMt ihM ihb =>
+    refine .natCase_succ (ihM hρ) heq hsl ?_ hMt
     exact ihb (Valuation.LE.push.2 ⟨hρ, .refl (a := Shape.T _) hM.wf⟩)
   | Y hself _ hdty hslot _ hAt hYt ihself ihA ihb =>
     refine .Y (ihself hρ) (ihA hρ) hdty hslot ?_ hAt hYt
@@ -451,11 +445,11 @@ theorem Interp.ctx {Δ Γ : List Term} {t σ ρ m} (H : Interp Δ Γ t σ ρ m)
   | nat h => exact .nat h
   | zero h => exact .zero h
   | succ _ h ih => exact .succ (ih hΓ' W hL) h
-  | app _ _ hev h hty ihF iha => exact .app (ihF hΓ' W hL) (iha hΓ' W hL) hev h (hty.ctx W)
-  | @lam _ _ _ _ _ _ _ A _ _ hd hwf hNV _ h hAt ihA ihbody =>
+  | app _ _ hev h hty ihF iha => exact .app (ihF hΓ' W hL) (iha hΓ' W hL) hev h hty
+  | @lam _ _ _ _ _ _ _ A _ _ hd hc hwf hNV _ h hAt ihA ihbody =>
     obtain ⟨u, hA⟩ := hAt
     have hA' : Γ' ⊢ A ≡ A : .sort u := hA.ctx_id hΓ' W
-    refine .lam (ihA hΓ' W hL) hd hwf hNV (fun e he => ?_) h ⟨u, hA'⟩
+    refine .lam (ihA hΓ' W hL) hd hc hwf hNV (fun e he => ?_) h ⟨u, hA'⟩
     exact ihbody e he ⟨hΓ', _, hA'⟩ (W.id_lift hΓ' hA) (Lookup.cons_transport hL)
   | @forallE _ _ _ _ _ _ _ A B _ hd hwf hNV _ h hAt hBt ihA ihbody =>
     obtain ⟨u, hA⟩ := hAt
@@ -480,11 +474,11 @@ theorem Interp.ctx {Δ Γ : List Term} {t σ ρ m} (H : Interp Δ Γ t σ ρ m)
       (hat.ctx_id hΓ' W)
     exact ihcode ⟨hΓ', _, hA'⟩ (W.id_lift hΓ' hA) (Lookup.cons_transport hL)
   | fst _ h ihp => exact .fst (ihp hΓ' W hL) h
-  | snd _ hlab h hty ihp => exact .snd (ihp hΓ' W hL) hlab h (hty.ctx W)
+  | snd _ hlab h ihp => exact .snd (ihp hΓ' W hL) hlab h
   | natCase_zero _ hz _ hMt ihM iha =>
     exact .natCase_zero (ihM hΓ' W hL) hz (iha hΓ' W hL) (hMt.ctx_id hΓ' W)
-  | natCase_succ hM heq _ hMt ihM ihb =>
-    refine .natCase_succ (ihM hΓ' W hL) heq ?_ (hMt.ctx_id hΓ' W)
+  | natCase_succ hM heq hsl _ hMt ihM ihb =>
+    refine .natCase_succ (ihM hΓ' W hL) heq hsl ?_ (hMt.ctx_id hΓ' W)
     exact ihb ⟨hΓ', _, .nat⟩ (W.id_lift hΓ' .nat) (Lookup.cons_transport hL)
   | @Y _ _ _ _ A _ _ _ _ _ hdty hslot _ hAt hYt ihself ihA ihb =>
     obtain ⟨u, hA⟩ := hAt
@@ -635,110 +629,6 @@ theorem Interp.le_sigmaAtom
   rw [Shape.lift_sigmaAtom, Shape.lift_self] at h'
   exact Shape.sigmaAtom_le_sigma h'
 
-/-! ## Naturality in the stage
-
-The presheaf property, and the reason every shape-level notion had to be
-shown stable under `Shape.subst` first.  For intgrah this is
-functoriality of `ΩLower` and costs nothing; here the stage is raw syntax,
-so it is an induction, and each case is the corresponding `subst` lemma
-one level down.
-
-Note the term's own context `Γ` does not move: only the stage does.  That
-is what makes this independent of the substitution lemma for terms, which
-moves `Γ` and leaves the stage's shape alone. -/
-
-theorem Interp.subst (H : Interp Δ Γ t σ ρ m) (hΘ : ⊢ Θ) (W : Ctx.SubstEq Θ τ τ Δ) :
-    Interp Θ Γ t (σ.comp τ) (ρ.subst τ) (m.subst τ) := by
-  induction H generalizing Θ τ with
-  | bot => simp only [TShape.subst_T, Shape.subst_bot]; exact .bot
-  | bvar hlk h1 => exact .bvar hlk (h1.subst hΘ W)
-  | sort h1 => exact .sort (by simpa using .subst hΘ W h1)
-  | unit h1 => exact .unit (h1.subst hΘ W)
-  | nat h1 => exact .nat (h1.subst hΘ W)
-  | zero h1 => exact .zero (h1.subst hΘ W)
-  | succ _ h1 ihv => exact .succ (ihv hΘ W) (h1.subst hΘ W)
-  | app _ _ hev h1 hty ihF iha =>
-    have hev' := hev.subst hΘ W
-    rw [subst_subst] at hev'
-    exact .app (ihF hΘ W) (iha hΘ W) hev' (h1.subst hΘ W) (hty.subst W)
-  | lam _ hd hwf hNV _ h1 hAt ihA ihbody =>
-    have hwf' := hwf.subst hΘ W; have h1' := h1.subst hΘ W
-    rw [Shape.subst, subst_subst] at hwf'
-    simp only [TShape.subst_T, Shape.subst, subst_subst] at h1'
-    refine .lam (ihA hΘ W) (hd.subst hΘ W) hwf' (fun e' he' => ?_) (fun e' he' => ?_) h1' hAt
-    · obtain ⟨e, he, rfl⟩ := ShapeFun.mem_subst.1 he'
-      exact (hNV e he).subst hΘ W
-    · obtain ⟨e, he, rfl⟩ := ShapeFun.mem_subst.1 he'
-      have := ihbody e he hΘ W
-      rwa [Subst.cons_comp, Valuation.subst_push, TShape.subst_T] at this
-  | forallE _ hd hwf hNV _ h1 hAt hBt ihA ihbody =>
-    have hwf' := hwf.subst hΘ W
-    have h1' := h1.subst hΘ W
-    simp only [TShape.subst_T, Shape.subst, subst_subst, ← Subst.comp_lift] at hwf' h1'
-    refine .forallE (ihA hΘ W) (hd.subst hΘ W) hwf'
-      (fun e' he' => ?_) (fun e' he' => ?_) h1' hAt hBt
-    · obtain ⟨e, he, rfl⟩ := ShapeFun.mem_subst.1 he'
-      exact (hNV e he).subst hΘ W
-    · obtain ⟨e, he, rfl⟩ := ShapeFun.mem_subst.1 he'
-      have := ihbody e he hΘ W
-      rwa [Subst.cons_comp, Valuation.subst_push, TShape.subst_T] at this
-  | sigma _ hd hwf hNV _ h1 hAt hBt ihA ihbody =>
-    have hwf' := hwf.subst hΘ W
-    have h1' := h1.subst hΘ W
-    simp only [TShape.subst_T, Shape.subst, subst_subst, ← Subst.comp_lift] at hwf' h1'
-    refine .sigma (ihA hΘ W) (hd.subst hΘ W) hwf'
-      (fun e' he' => ?_) (fun e' he' => ?_) h1' hAt hBt
-    · obtain ⟨e, he, rfl⟩ := ShapeFun.mem_subst.1 he'
-      exact (hNV e he).subst hΘ W
-    · obtain ⟨e, he, rfl⟩ := ShapeFun.mem_subst.1 he'
-      have := ihbody e he hΘ W
-      rwa [Subst.cons_comp, Valuation.subst_push, TShape.subst_T] at this
-  | @pair _ _ _ _ _ _ _ _ _ _ _ _ _ ha hb hA hd hslot hwf hcode hcty h1
-      hAt hat iha ihb ihA ihcode =>
-    have hwf' := hwf.subst hΘ W
-    have h1' := h1.subst hΘ W
-    simp only [TShape.subst_T, Shape.subst, subst_subst] at hwf' h1'
-    have hcode' := ihcode hΘ W
-    rw [Subst.cons_comp, Valuation.subst_push, TShape.subst_T, subst_subst] at hcode'
-    refine .pair (iha hΘ W) (ihb hΘ W) (ihA hΘ W) (hd.subst hΘ W) ?_ hwf' hcode' ?_ h1' hAt hat
-    · simpa [subst_subst] using hslot.subst hΘ W
-    · simpa using hcty.subst hΘ W
-  | fst _ h1 ihp => exact .fst (ihp hΘ W) (h1.subst hΘ W)
-  | snd _ hlab h1 hty ihp =>
-    have hlab' := hlab.subst hΘ W
-    rw [subst_subst] at hlab'
-    exact .snd (ihp hΘ W) hlab' (h1.subst hΘ W) (hty.subst W)
-  | natCase_zero _ hz _ hMt ihM iha =>
-    have hz' := hz.subst hΘ W
-    rw [subst_subst] at hz'
-    exact .natCase_zero (ihM hΘ W) hz' (iha hΘ W) hMt
-  | natCase_succ hM heq _ hMt ihM ihb =>
-    have heq' := heq.subst hΘ W
-    rw [subst_subst] at heq'
-    refine .natCase_succ (ihM hΘ W) heq' ?_ hMt
-    have := ihb hΘ W
-    rwa [Subst.cons_comp, Valuation.subst_push, TShape.subst_T] at this
-  | Y hself _ hdty hslot _ hAt hYt ihself ihA ihb =>
-    refine .Y (ihself hΘ W) (ihA hΘ W) (hdty.subst hΘ W) ?_ ?_ hAt hYt
-    · simpa [subst_subst] using hslot.subst hΘ W
-    have := ihb hΘ W
-    rwa [Subst.cons_comp, subst_subst, Valuation.subst_push] at this
-  | id h1 hAt hat hbt =>
-    have := h1.subst hΘ W
-    simp only [TShape.subst_T, Shape.subst, subst_subst] at this
-    exact .id this hAt hat hbt
-  | refl h1 => exact .refl (h1.subst hΘ W)
-  | tr hle _ ha _ _ hslotv _ hcb hslotc hH heq hAt hat hbt ihX iha ihb ihA ihC =>
-    have heq' := heq.subst hΘ W
-    rw [subst_subst, subst_subst, subst_subst] at heq'
-    refine .tr (hle.subst hΘ W) (ihX hΘ W) (iha hΘ W) (ihb hΘ W) (ihA hΘ W) ?_ ?_ (hcb.subst hΘ W)
-      ?_ (fun hr => ?_) heq' hAt hat hbt
-    · simpa [subst_subst] using hslotv.subst hΘ W
-    · have := ihC hΘ W
-      rwa [Subst.cons_comp, subst_subst, Valuation.subst_push] at this
-    · simpa [subst_subst, Subst.cons_comp] using hslotc.subst hΘ W
-    · simpa [subst_subst, Term.subst] using (hH hr).subst hΘ W
-
 /-! ## Weakening
 
 `popl27`'s `weak'_iff`, in the direction that builds.  A renaming `l` of the
@@ -770,12 +660,12 @@ theorem Interp.weak' {Δ : List Term} {Γ t σ' ρ m l} (hΓ : ⊢ Γ)
   | zero h1 => exact .zero h1
   | succ _ h1 ihv => exact .succ (ihv hΓ WΓ hρ rfl) h1
   | app _ _ hev h1 hty ihF iha =>
-    rw [← subst_lift'] at hev
-    exact .app (ihF hΓ WΓ hρ rfl) (iha hΓ WΓ hρ rfl) hev h1 (hty.weak' hΓ WΓ)
-  | lam _ hd hwf hNV _ h1 hAt ihA ihbody =>
-    rw [← subst_lift'] at hwf h1
+    rw [← subst_lift'] at hev hty
+    exact .app (ihF hΓ WΓ hρ rfl) (iha hΓ WΓ hρ rfl) hev h1 hty
+  | lam _ hd hc hwf hNV _ h1 hAt ihA ihbody =>
+    rw [← subst_lift'] at hc hwf h1
     obtain ⟨u, hA⟩ := hAt
-    refine .lam (ihA hΓ WΓ hρ rfl) hd hwf hNV (fun e he => ?_) h1 ⟨u, hA.weak' WΓ⟩
+    refine .lam (ihA hΓ WΓ hρ rfl) hd hc hwf hNV (fun e he => ?_) h1 ⟨u, hA.weak' WΓ⟩
     refine ihbody e he ⟨hΓ, _, hA⟩ (l := l.cons) WΓ.cons (fun i => ?_) Subst.lift_l_cons.symm
     cases i <;> simp_all [Valuation.push]
   | forallE _ hd hwf hNV _ h1 hAt hBt ihA ihbody =>
@@ -803,15 +693,15 @@ theorem Interp.weak' {Δ : List Term} {Γ t σ' ρ m l} (hΓ : ⊢ Γ)
       (by rw [subst_lift']; exact Subst.lift_l_cons.symm)
     cases i <;> simp_all [Valuation.push]
   | fst _ h1 ihp => exact .fst (ihp hΓ WΓ hρ rfl) h1
-  | snd _ hlab h1 hty ihp =>
+  | snd _ hlab h1 ihp =>
     rw [← subst_lift'] at hlab
-    exact .snd (ihp hΓ WΓ hρ rfl) hlab h1 (by simpa using hty.weak' hΓ WΓ)
+    exact .snd (ihp hΓ WΓ hρ rfl) hlab h1
   | natCase_zero _ hz _ hMt ihM iha =>
     rw [← subst_lift'] at hz
     exact .natCase_zero (ihM hΓ WΓ hρ rfl) hz (iha hΓ WΓ hρ rfl) (by simpa using hMt.weak' WΓ)
-  | natCase_succ hM heq _ hMt ihM ihb =>
+  | natCase_succ hM heq hsl _ hMt ihM ihb =>
     rw [← subst_lift'] at heq
-    refine .natCase_succ (ihM hΓ WΓ hρ rfl) heq ?_ (by simpa using hMt.weak' WΓ)
+    refine .natCase_succ (ihM hΓ WΓ hρ rfl) heq hsl ?_ (by simpa using hMt.weak' WΓ)
     refine ihb ⟨hΓ, _, .nat⟩ (l := l.cons) (by simpa using WΓ.cons (A := .nat)) (fun i => ?_)
       Subst.lift_l_cons.symm
     cases i <;> simp_all [Valuation.push]
@@ -869,14 +759,14 @@ theorem Interp.of_substTerm {Δ Γ : List Term} {t : Term} {τ ρ' m} (hΔ : ⊢
   | succ _ h1 ihv => exact .succ (ihv hΓ' Wθ hτ hθ) h1
   | app _ _ hev h1 hty ihF iha =>
     subst hτ
-    rw [← subst_subst] at hev
-    exact .app (ihF hΓ' Wθ rfl hθ) (iha hΓ' Wθ rfl hθ) hev h1 (hty.substTerm Wθ)
-  | @lam _ _ _ _ _ _ _ A _ hA hd hwf hNV hbody h1 hAt ihA ihbody =>
+    rw [← subst_subst] at hev hty
+    exact .app (ihF hΓ' Wθ rfl hθ) (iha hΓ' Wθ rfl hθ) hev h1 hty
+  | @lam _ _ _ _ _ _ _ A _ hA hd hc hwf hNV hbody h1 hAt ihA ihbody =>
     subst hτ
-    rw [← subst_subst] at hwf h1
+    rw [← subst_subst] at hc hwf h1
     obtain ⟨u, hAty⟩ := hAt
     have hAθ : Γ' ⊢ A.subst θ ≡ A.subst θ : .sort u := hAty.subst hΓ' Wθ
-    refine .lam (ihA hΓ' Wθ rfl hθ) hd hwf hNV (fun e he => ?_) h1 ⟨u, hAθ⟩
+    refine .lam (ihA hΓ' Wθ rfl hθ) hd hc hwf hNV (fun e he => ?_) h1 ⟨u, hAθ⟩
     refine ihbody e he ⟨hΓ', _, hAθ⟩ (Wθ.lift hAty hAθ) Subst.lift_comp_cons.symm
       (fun {_ _} hlk => ?_)
     cases hlk with
@@ -924,18 +814,18 @@ theorem Interp.of_substTerm {Δ Γ : List Term} {t : Term} {τ ρ' m} (hΔ : ⊢
       | succ hlk => exact weak' (l := .skip .refl) hΓ' (hθ hlk) (.skip .refl) (fun _ => rfl)
     · simpa [← subst_subst] using h1
   | fst _ h1 ihp => exact .fst (ihp hΓ' Wθ hτ hθ) h1
-  | snd _ hlab h1 hty ihp =>
+  | snd _ hlab h1 ihp =>
     subst hτ
     rw [← subst_subst] at hlab
-    exact .snd (ihp hΓ' Wθ rfl hθ) hlab h1 (by simpa using hty.substTerm Wθ)
+    exact .snd (ihp hΓ' Wθ rfl hθ) hlab h1
   | natCase_zero _ hz _ hMt ihM iha =>
     subst hτ
     rw [← subst_subst] at hz
     exact .natCase_zero (ihM hΓ' Wθ rfl hθ) hz (iha hΓ' Wθ rfl hθ) (by simpa using hMt.subst hΓ' Wθ)
-  | natCase_succ hM heq _ hMt ihM ihb =>
+  | natCase_succ hM heq hsl _ hMt ihM ihb =>
     subst hτ
     rw [← subst_subst] at heq
-    refine .natCase_succ (ihM hΓ' Wθ rfl hθ) heq ?_ (by simpa using hMt.subst hΓ' Wθ)
+    refine .natCase_succ (ihM hΓ' Wθ rfl hθ) heq hsl ?_ (by simpa using hMt.subst hΓ' Wθ)
     refine ihb (θ := θ.lift) ⟨hΓ', _, (.nat : Γ' ⊢ .nat : .type)⟩
       (by simpa using Wθ.lift .nat .nat) Subst.lift_comp_cons.symm (fun {_ _} hlk => ?_)
     cases hlk with
@@ -982,8 +872,8 @@ not give.  With the labels' typings in the clauses this is no longer a
 statement about raw terms: moving an interpretation into a *smaller*
 context means moving its typings there, and the syntax has weakening but
 not strengthening.  So the lemma is indexed by a typing of the term in
-the small context, and the induction runs on that — the same shape as
-`IsDefEq.stage`, and for the same reason.
+the small context, and the induction runs on that, for the reason the
+stage lemmas (`stage_lam` and the rest) take the term's typing.
 
 `popl27` proves the raw version by casing on the term at each step; here
 each case of the *typing* supplies the premises the clause needs. -/
@@ -1007,15 +897,15 @@ theorem Interp.unweak {Δ : List Term} (hΔ : ⊢ Δ) {t : Term} {Γ Γ' : List 
   | app F a ihF iha =>
     obtain ⟨⟨_, _, hAF⟩, _, hAa⟩ := hAnn.app_regular (.inl rfl)
     cases H with | bot => exact .bot | app hF hx hev hle hty
-    rw [subst_lift'] at hev
-    exact .app (ihF hΓ hAF WΓ hd hρ hF) (iha hΓ hAa WΓ hd hρ hx) hev hle (hty.unweak WΓ hd)
+    rw [subst_lift'] at hev hty
+    exact .app (ihF hΓ hAF WΓ hd hρ hF) (iha hΓ hAa WΓ hd hρ hx) hev hle hty
   | lam A b ihA ihb =>
     obtain ⟨⟨u, hA⟩, _, hAb⟩ := hAnn.lam_regular (.inl rfl)
     have hAA := hA
-    cases H with | bot => exact .bot | lam hAint hdty hwf hNV hbody hle
-    simp only [subst_lift'] at hwf hle
+    cases H with | bot => exact .bot | lam hAint hdty hc hwf hNV hbody hle
+    simp only [subst_lift'] at hc hwf hle
     have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hA⟩
-    refine .lam (ihA hΓ hAA WΓ hd hρ hAint) hdty hwf hNV (fun e he => ?_) hle ⟨u, hA⟩
+    refine .lam (ihA hΓ hAA WΓ hd hρ hAint) hdty hc hwf hNV (fun e he => ?_) hle ⟨u, hA⟩
     have htm : Δ ⊢ e.tm : (A.lift' l).subst σ' := by
       rw [subst_lift']
       exact (hwf.2.2.1.1 e he).2.1
@@ -1075,10 +965,10 @@ theorem Interp.unweak {Δ : List Term} (hΔ : ⊢ Δ) {t : Term} {Γ Γ' : List 
     obtain ⟨_, _, hAp⟩ := hAnn.fst_regular (.inl rfl)
     exact .fst (ih hΓ hAp WΓ hd hρ hp) hle
   | snd p ih =>
-    cases H with | bot => exact .bot | snd hp hev hle hty
+    cases H with | bot => exact .bot | snd hp hev hle
     simp only [Term.subst, subst_lift'] at hev
     obtain ⟨_, _, hAp⟩ := hAnn.snd_regular (.inl rfl)
-    exact .snd (ih hΓ hAp WΓ hd hρ hp) hev hle (Stable.unweak (a := .fst p) WΓ hd hty)
+    exact .snd (ih hΓ hAp WΓ hd hρ hp) hev hle
   | natCase C M a b ihC ihM iha ihb =>
     obtain ⟨hMt, ⟨_, hAa⟩, _, hAb⟩ := hAnn.natCase_regular (.inl rfl)
     have hAM := hMt
@@ -1087,9 +977,9 @@ theorem Interp.unweak {Δ : List Term} (hΔ : ⊢ Δ) {t : Term} {Γ Γ' : List 
     | natCase_zero hM hz ha =>
       rw [subst_lift'] at hz
       exact .natCase_zero (ihM hΓ hAM WΓ hd hρ hM) hz (iha hΓ hAa WΓ hd hρ ha) hMt
-    | natCase_succ hM heq hbody
+    | natCase_succ hM heq hsl hbody
     rw [subst_lift'] at heq
-    refine .natCase_succ (ihM hΓ hAM WΓ hd hρ hM) heq ?_ hMt
+    refine .natCase_succ (ihM hΓ hAM WΓ hd hρ hM) heq hsl ?_ hMt
     have hd' : Ctx.SubstEq Δ (σ'.cons _) (σ'.cons _) (.nat :: Γ') :=
       .cons hd .nat (heq.succ_regular (.inr rfl))
     rw [Subst.lift_l_cons]
@@ -1160,203 +1050,6 @@ theorem TyEq.tr_motive {Γ Δ : List Term} {A a a₀ b C C₀ : Term} {u v : Boo
   rw [subst_inst, ← inst_lift_cons]
   exact ⟨v, hAσ.instDF hΔ .sort hC1 ((ha₀.subst hΔ W).trans heq)⟩
 
-/-- **Stage invariance.**  The interpretation depends on its stage only up
-to definitional equality.  `popl27` needs no such lemma, its shapes carrying
-no labels; intgrah gets it from the quotient, two definitionally
-equal substitutions being the *same* morphism of `Ctx`.
-
-Here every clause carries what its own labels need to move: a binder's
-annotation is typed in `Γ` (so `IsDefEq.subst'` moves its label), a
-`natCase`'s scrutinee is a numeral (so its branch equation moves), a
-`pair`'s first component is typed at the annotation (so the entries' label
-terms move), and an `app`'s or `snd`'s query is `Stable` at the shape's
-label — which is exactly the equation `TEvaluates.mono` asks for, and the
-one thing no typing in `Γ` could supply, the label being a term of `Δ`.
-
-So the induction is structural in the term, with the subject's typing
-inverted a layer at a time (`Regular.lean`) for the annotations.  `Y` is the one case that is not structural: its tower
-premise is the same term one level down, so that case runs on the
-derivation. -/
-theorem Interp.stage {Δ : List Term} (hΔ : ⊢ Δ) {t : Term} {Γ : List Term} {σ σ₂ ρ m T}
-    (hΓ : ⊢ Γ) (hAnn : Γ ⊢ t : T) (W : Ctx.SubstEq Δ σ σ₂ Γ) (H : Interp Δ Γ t σ ρ m) :
-    Interp Δ Γ t σ₂ ρ m := by
-  induction t generalizing Γ σ σ₂ ρ m T with
-  | bvar i => cases H with | bot => exact .bot | bvar hlk hle => exact .bvar hlk hle
-  | sort u => cases H with | bot => exact .bot | sort hle => exact .sort hle
-  | unit r => cases H with | bot => exact .bot | unit hle => exact .unit hle
-  | star r => cases H with | bot => exact .bot
-  | nat => cases H with | bot => exact .bot | nat hle => exact .nat hle
-  | zero => cases H with | bot => exact .bot | zero hle => exact .zero hle
-  | succ N ih =>
-    cases H with | bot => exact .bot | succ hv hle
-    exact .succ (ih hΓ (hAnn.succ_regular (.inl rfl)) W hv) hle
-  | app F a ihF iha =>
-    obtain ⟨⟨_, _, hAF⟩, _, hAa⟩ := hAnn.app_regular (.inl rfl)
-    cases H with | bot => exact .bot | app hF hx hev hle hty
-    have heq := hty.move hΔ W
-    refine .app (ihF hΓ hAF W hF) (iha hΓ hAa W hx) ?_ hle (hty.stage W)
-    exact hev.mono hΔ ⟨heq.hasType.1.isType hΔ, heq⟩ (.refl hx.wf)
-  | lam A b ihA ihb =>
-    obtain ⟨⟨u, hA⟩, _, hAb⟩ := hAnn.lam_regular (.inl rfl)
-    have hAA := hA
-    have hAσ : TyEq Δ (A.subst σ) (A.subst σ₂) := ⟨u, hA.subst' hΔ W⟩
-    cases H with | bot => exact .bot | @lam _ _ _ _ _ _ _ _ _ hAint hdty hwf hNV hbody hle _
-    refine .lam (ihA hΓ hAA W hAint) hdty ⟨hwf.1, hwf.2.1, hwf.2.2.1.retype hAσ, hAσ.refl_r⟩ hNV
-      (fun e he => ?_) ?_ ⟨u, hA⟩
-    · have W' : Ctx.SubstEq Δ (σ.cons e.tm) (σ₂.cons e.tm) (A :: Γ) :=
-        .cons W hA (hwf.2.2.1.1 e he).2.1
-      exact ihb ⟨hΓ, _, hA⟩ hAb W' (hbody e he)
-    exact hle.trans hΔ (TShape.LE.T.2 ⟨.refl hwf.2.2.1, hwf.1, hwf.2.1, hAσ, hwf.2.2.2⟩)
-  | forallE A B ihA ihB =>
-    obtain ⟨⟨u, hA⟩, v, hB⟩ := hAnn.forallE_regular (.inl rfl)
-    have hAA := hA
-    have hAB := hB
-    have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hA⟩
-    have hAσ : Δ ⊢ A.subst σ ≡ A.subst σ₂ : .sort u := hA.subst' hΔ W
-    have hBσ : A.subst σ :: Δ ⊢ B.subst σ.lift ≡ B.subst σ₂.lift : .sort v :=
-      hB.subst' (Γ₀ := A.subst σ :: Δ) ⟨hΔ, _, hAσ.hasType.1⟩ (W.lift hA hAσ.hasType.1)
-    cases H with | bot => exact .bot | forallE hAint hdty hwf hNV hbody hle
-    refine .forallE (ihA hΓ hAA W hAint) hdty ?_ hNV (fun e he => ?_) ?_ ⟨u, hA⟩ ⟨v, hB⟩
-    · refine ⟨⟨u, hAσ.hasType.2⟩, ⟨v, (hAσ.defeqDF_l hΔ hBσ).hasType.2⟩, ?_, ?_, trivial⟩
-      · exact hwf.2.2.1.conv ⟨u, hAσ.symm⟩
-      refine (hwf.2.2.2.1.forget.retype ⟨u, hAσ⟩).name fun e he => ?_
-      refine (hwf.2.2.2.1.canon e he).conv ⟨v, ?_⟩
-      exact hAσ.hasType.2.instDF hΔ .sort (hAσ.defeqDF_l hΔ hBσ).symm
-        (hAσ.defeqDF (hwf.2.2.2.1.1 e he).2.1)
-    · have W' : Ctx.SubstEq Δ (σ.cons e.tm) (σ₂.cons e.tm) (A :: Γ) :=
-        .cons W hA (hwf.2.2.2.1.1 e he).2.1
-      exact ihB hΓA hAB W' (hbody e he)
-    exact hle.trans hΔ (TShape.LE.T.2 ⟨⟨⟨u, hAσ⟩, v, hBσ⟩, .refl hwf.2.2.1.forget,
-      .refl hwf.2.2.2.1.forget, hwf.2.2.1, hwf.2.2.2.1.canon⟩)
-  | sigma A B ihA ihB =>
-    obtain ⟨⟨u, hA⟩, v, hB⟩ := hAnn.sigma_regular (.inl rfl)
-    have hAA := hA
-    have hAB := hB
-    have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hA⟩
-    have hAσ : Δ ⊢ A.subst σ ≡ A.subst σ₂ : .sort u := hA.subst' hΔ W
-    have hBσ : A.subst σ :: Δ ⊢ B.subst σ.lift ≡ B.subst σ₂.lift : .sort v :=
-      hB.subst' (Γ₀ := A.subst σ :: Δ) ⟨hΔ, _, hAσ.hasType.1⟩ (W.lift hA hAσ.hasType.1)
-    cases H with | bot => exact .bot | sigma hAint hdty hwf hNV hbody hle
-    refine .sigma (ihA hΓ hAA W hAint) hdty ?_ hNV (fun e he => ?_) ?_ ⟨u, hA⟩ ⟨v, hB⟩
-    · refine ⟨⟨u, hAσ.hasType.2⟩, ⟨v, (hAσ.defeqDF_l hΔ hBσ).hasType.2⟩, ?_, ?_, trivial⟩
-      · exact hwf.2.2.1.conv ⟨u, hAσ.symm⟩
-      refine (hwf.2.2.2.1.forget.retype ⟨u, hAσ⟩).name fun e he => ?_
-      refine (hwf.2.2.2.1.canon e he).conv ⟨v, ?_⟩
-      exact hAσ.hasType.2.instDF hΔ .sort (hAσ.defeqDF_l hΔ hBσ).symm
-        (hAσ.defeqDF (hwf.2.2.2.1.1 e he).2.1)
-    · have W' : Ctx.SubstEq Δ (σ.cons e.tm) (σ₂.cons e.tm) (A :: Γ) :=
-        .cons W hA (hwf.2.2.2.1.1 e he).2.1
-      exact ihB hΓA hAB W' (hbody e he)
-    exact hle.trans hΔ (TShape.LE.T.2 ⟨⟨⟨u, hAσ⟩, v, hBσ⟩, .refl hwf.2.2.1.forget,
-      .refl hwf.2.2.2.1.forget, hwf.2.2.1, hwf.2.2.2.1.canon⟩)
-  | pair A B a b ihA ihB iha ihb =>
-    obtain ⟨⟨u, hA⟩, ⟨_, hAB⟩, hat, _, hAb⟩ := hAnn.pair_regular (.inl rfl)
-    have hAA := hA
-    have hAa := hat
-    have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hA⟩
-    have hAσ : TyEq Δ (A.subst σ) (A.subst σ₂) := ⟨u, hA.subst' hΔ W⟩
-    have haσ : Δ ⊢ a.subst σ ≡ a.subst σ₂ : A.subst σ := hat.subst' hΔ W
-    cases H with
-    | bot => exact .bot
-    | @pair _ _ _ _ _ _ _ _ _ _ _ _ _ hainp hbout hAint hdty hslot hwf hcode hcty hle
-    have hwf' := show Shape.WF (n := _+1) Δ (.pair (A.subst σ₂) (a.subst σ₂) ..) from
-      ⟨hwf.1, hAσ.defeqDF (haσ.symm.trans haσ), hAσ.refl_r, hwf.2.2.2.1, hwf.2.2.2.2⟩
-    have hle'₀ := show Shape.LE (n := _+1) Δ (.pair (A.subst σ) (a.subst σ) ..)
-        (.pair (A.subst σ₂) (a.subst σ₂) ..) from
-      ⟨.refl hwf.2.2.2.1, .refl hwf.2.2.2.2, hwf.1, hAσ, haσ⟩
-    have hle' := TShape.LE.T.2 hle'₀
-    have W' : Ctx.SubstEq Δ (σ.cons (a.subst σ)) (σ₂.cons (a.subst σ₂)) (A :: Γ) :=
-      .cons W hA haσ
-    exact .pair (iha hΓ hAa W hainp) (ihb hΓ hAb W hbout) (ihA hΓ hAA W hAint) hdty
-      ((hslot.defeq hΔ haσ).conv hAσ.symm) hwf' (ihB hΓA hAB W' hcode) hcty
-      (hle.trans hΔ hle') ⟨u, hA⟩ hat
-  | fst p ih =>
-    cases H with | bot => exact .bot | fst hp hle
-    obtain ⟨_, _, hAp⟩ := hAnn.fst_regular (.inl rfl)
-    exact .fst (ih hΓ hAp W hp) hle
-  | snd p ih =>
-    cases H with | bot => exact .bot | snd hp hlab hle hty
-    have heq := hty.move hΔ W
-    obtain ⟨_, _, hAp⟩ := hAnn.snd_regular (.inl rfl)
-    exact .snd (ih hΓ hAp W hp) (hlab.trans heq) hle (hty.stage W)
-  | natCase C M a b ihC ihM iha ihb =>
-    obtain ⟨hMt, ⟨_, hAa⟩, _, hAb⟩ := hAnn.natCase_regular (.inl rfl)
-    have hAM := hMt
-    have hΓN : ⊢ (.nat :: Γ) := ⟨hΓ, _, .nat⟩
-    have hMσ : Δ ⊢ M.subst σ ≡ M.subst σ₂ : .nat := hMt.subst' hΔ W
-    cases H with
-    | bot => exact .bot
-    | natCase_zero hM hz ha =>
-      exact .natCase_zero (ihM hΓ hAM W hM) (hMσ.symm.trans hz) (iha hΓ hAa W ha) hMt
-    | natCase_succ hM heq hbody
-    refine .natCase_succ (ihM hΓ hAM W hM) (hMσ.symm.trans heq) ?_ hMt
-    have W' : Ctx.SubstEq Δ (σ.cons _) (σ₂.cons _) (.nat :: Γ) :=
-      .cons W .nat (heq.succ_regular (.inr rfl))
-    exact ihb hΓN hAb W' hbody
-  | Y A b ihA ihb =>
-    -- the tower is not structural in the term, so this one case runs on
-    -- the derivation: each level's self-premise is the level below
-    have key {Γ₂ : List Term} {t' σ' ρ' m} (H : Interp Δ Γ₂ t' σ' ρ' m) {σ₃ TY}
-        (ht' : t' = .Y A b) (hΓ₂ : ⊢ Γ₂) (hAnn₂ : Γ₂ ⊢ .Y A b : TY)
-        (W₂ : Ctx.SubstEq Δ σ' σ₃ Γ₂) : Interp Δ Γ₂ (.Y A b) σ₃ ρ' m := by
-      induction H generalizing TY with
-      | bot => exact .bot
-      | @Y Γ₂ σ' ρ' m A₂ b₂ x d hx hAd hdty hslot hbody _ _ ihx => ?_
-      | _ => simp at ht'
-      cases ht'
-      obtain ⟨⟨u, hA⟩, hYt, _, hAb⟩ := hAnn₂.Y_regular (.inl rfl)
-      have hAA := hA
-      have hYσ : Δ ⊢ (Term.Y A b).subst σ' ≡ (Term.Y A b).subst σ₃ : A.subst σ' :=
-        hYt.subst' hΔ W₂
-      have W' : Ctx.SubstEq Δ (σ'.cons ((Term.Y A b).subst σ'))
-          (σ₃.cons ((Term.Y A b).subst σ₃)) (A :: Γ₂) := .cons W₂ hA hYσ
-      refine .Y (ihx rfl hΓ₂ hYt W₂) (ihA hΓ₂ hAA W₂ hAd) hdty ?_ (ihb ⟨hΓ₂, _, hA⟩ hAb W' hbody)
-        ⟨u, hA⟩ hYt
-      exact (hslot.defeq hΔ hYσ).conv (.symm ⟨u, hA.subst' hΔ W₂⟩)
-    exact key H rfl hΓ hAnn W
-  | id r A a b ihA iha ihb =>
-    obtain ⟨⟨u, hA⟩, hat, hbt⟩ := hAnn.id_regular (.inl rfl)
-    cases H with | bot => exact .bot | id hle
-    refine .id (hle.trans hΔ (TShape.LE.T.2 ?_)) ⟨u, hA⟩ hat hbt
-    exact ⟨rfl, ⟨u, hA.subst' hΔ W⟩, hat.subst' hΔ W, hbt.subst' hΔ W⟩
-  | refl r a ih => cases H with | bot => exact .bot | refl hle => exact .refl hle
-  | tr r A a b C X Hp ihA iha ihb ihC ihX ihH =>
-    obtain ⟨⟨u, hA⟩, hat, hbt, hht, ⟨a₀, C₀, v₀, hx₀, ha₀, hC₀⟩, _, hAC⟩ :=
-      hAnn.tr_regular (.inl rfl)
-    have hAA := hA
-    have hAa := hat
-    have hAb := hbt
-    have hAX := hx₀
-    have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hA⟩
-    have hbσ : Δ ⊢ b.subst σ ≡ b.subst σ₂ : A.subst σ := hbt.subst' hΔ W
-    have haσ : Δ ⊢ a.subst σ ≡ a.subst σ₂ : A.subst σ := hat.subst' hΔ W
-    have WC : Ctx.SubstEq Δ (σ.cons (b.subst σ)) (σ₂.cons (b.subst σ₂)) (A :: Γ) :=
-      .cons W hA hbσ
-    cases H with | bot => exact .bot | tr hle hX ha hb hAint hslotv hC hcb hslotc hH heq
-    have hm' := hslotc.1.forget
-    have hAσ : Δ ⊢ A.subst σ ≡ A.subst σ₂ : .sort u := hA.subst' hΔ W
-    refine .tr hle (ihX hΓ hAX W hX) (iha hΓ hAa W ha) (ihb hΓ hAb W hb) (ihA hΓ hAA W hAint) ?_
-      (ihC hΓA hAC WC hC) hcb ?_ (fun hr => ?_) ?_ ⟨u, hA⟩ hat hbt
-    · exact (hslotv.defeq hΔ hbσ).conv (.symm ⟨u, hAσ⟩)
-    · -- the two halves move along *different* equations here, so this one
-      -- slot is rebuilt rather than transported
-      refine ⟨?_, (hslotc.conv ⟨v₀, (hC₀.hasType.2.subst' hΔ WC).symm⟩).2⟩
-      exact ((hslotc.conv (.tr_motive hΔ W.left hA ha₀ hC₀ heq)).defeq hΔ (hx₀.subst' hΔ W)).1
-    · -- the proof's equation moves with the stage, retyped at the new one
-      have hHσ := hht.subst' hΔ W
-      have hId : Δ ⊢ .id true (A.subst σ) (a.subst σ) (b.subst σ) ≡
-          .id true (A.subst σ₂) (a.subst σ₂) (b.subst σ₂) : .sort true :=
-        .idDF hAσ haσ hbσ
-      have hrefl : Δ ⊢ .refl true (a.subst σ) ≡ .refl true (a.subst σ₂) :
-          .id true (A.subst σ) (a.subst σ) (b.subst σ) := by
-        have hA1 := hAσ.hasType.1; have ha1 := haσ.hasType.1
-        exact (IsDefEq.idDF hA1 ha1 heq).defeqDF
-          (.reflDF hA1 haσ (IsDefEq.idDF (r := true) hA1 ha1 ha1))
-      cases hr
-      exact hId.defeqDF ((hHσ.symm.trans (hH rfl)).trans hrefl)
-    have h1 : Δ ⊢ a.subst σ₂ ≡ b.subst σ₂ : A.subst σ := (haσ.symm.trans heq).trans hbσ
-    exact (hA.subst' hΔ W).defeqDF h1
-
 /-- Collect a per-element existential into a list of pairs. -/
 theorem List.exists_pairs {α β : Type _} {P : α → β → Prop} {g : List α}
     (h : ∀ e ∈ g, ∃ c, P e c) :
@@ -1374,9 +1067,9 @@ theorem List.exists_pairs {α β : Type _} {P : α → β → Prop} {g : List α
 The forward direction of term substitution reads one valuation out of
 each subderivation and has to return a single one.  Valuations join
 slotwise, and a slot's join is again an approximant of its `θ i` only by
-that term's directedness — so the lemmas that do the merging live past
-`IsDefEq.dir`, in `Sound.lean`, and only the two definitions they
-merge are here. -/
+that term's directedness, so the lemmas that do the merging take the
+substitution's (`Subst.Dir`) and live in `Directed.lean` and `Sound.lean`;
+only the two definitions they merge are here. -/
 
 def Valuation.join (ρ₁ ρ₂ : Valuation) : Valuation := fun i => (ρ₁ i).join (ρ₂ i)
 
@@ -1476,40 +1169,12 @@ theorem Adm.cons {Δ Γ : List Term} {A : Term} {σ ρ x a} (h : Adm Δ Γ σ.ta
     obtain ⟨b, hb, hn, hbc⟩ := h.lookupCanon hl
     exact ⟨b, hb.weak_one hΓ (.skip .refl), hn, by rwa [lift_subst]⟩
 
-/-! ## What the substitution lemma needs that the term does not say
+/-! ## Semantic typing at a stage
 
-`Interp.to_substTerm` takes an interpretation of `t[θ]` in `Γ'` apart and
-rebuilds it for `t` in `Γ`.  Most of each clause's premises come back from
-the subject's typing, inverted a layer at a time (`Regular.lean`); two do
-not, and both are *semantic*:
-
-* at a binder, rebuilding the extended stage's admissibility needs every
-  approximant of the annotation to be a type (`IsTypeAt`);
-* at an `app` or `snd`, the clause's label link has to be recognised in
-  the smaller context, and what does that is the function's — resp. the
-  pair's — own typing (`PinApp`, `PinSnd`).
-
-These are `HasFixedness` in the original, where `HasSubstitution.app`
-takes it as a hypothesis and `outputAtom_rawPi_fixed_support` turns it
-into exactly this: a non-`⊥` response sits at a genuine point of the
-domain.  They are stated here without `SoundTy`, so that `Interp.lean`
-stays below it, and discharged in `Sound.lean` as a third conclusion of
-`IsDefEq.sound` (`design.md` §4). -/
-
-/-- **Every valuation approximating `θ` is below an admissible one that
-still approximates it.**  `Adm` is not upward closed — enlarging a
-valuation breaks its slots' typings — so this does not come for free, and
-it is what lets the conditions below be stated where they are *provable*:
-at the `Γ` side, each an immediate consequence of the subterm's own
-`SoundTy`.
-
-`Valuation.Approx.canon_one` (`Sound.lean`) is this at a single
-substitution, which is the only kind that arises, and `Saturates.lift`
-carries it under a binder. -/
-def Subst.Saturates (Δ Γ Γ' : List Term) (θ σ : Subst) (ρ : Valuation) : Prop :=
-  ∀ {{ρ'}}, Valuation.Approx Δ Γ' Γ θ σ ρ ρ' →
-    ∃ ρ'', Valuation.LE Δ Γ ρ' ρ'' ∧ Valuation.Approx Δ Γ' Γ θ σ ρ ρ'' ∧
-      Adm Δ Γ (θ.comp σ) ρ''
+`SoundTy`'s two halves, stated without `SoundTy` so that `Interp.lean`
+stays below it: every approximant names the term as a code (`CodeAt`),
+and every approximant is typed at an approximant of the type
+(`TypedAt`).  `Sound.lean` derives both from `SoundTy`. -/
 
 /-- Every approximant of `t`, read as a code, names `t`: what saturation
 at a sort says, and what an atom's top shape gives by downward closure. -/
@@ -1518,95 +1183,17 @@ def CodeAt (Γ : List Term) (t : Term) : Prop :=
     ∀ {m}, Interp Δ Γ t σ ρ m → TShape.WF Δ m (t.subst σ)
 
 /-- Every approximant of `t` at an admissible stage is typed at an
-approximant of `A`: `SoundTy Γ t A`'s `approx` half.  Needed at the two
-binders whose slot is not an entry input — `natCase`'s and `Y`'s. -/
+approximant of `A`: `SoundTy Γ t A`'s `approx` half.  A scrutinee typed
+at `nat` this way makes its predecessor a slot (`TypedAt.pred_slot`). -/
 def TypedAt (Γ : List Term) (t A : Term) : Prop :=
   ∀ {{Δ : List Term}} {σ ρ}, Adm Δ Γ σ ρ →
     ∀ {m}, Interp Δ Γ t σ ρ m → ∃ a, Interp Δ Γ A σ ρ a ∧ TShape.HasType Δ m a
-
-/-- **Every approximant of `A` is a type, and names `A` as a code.**  Both
-halves exist already: it is `TypedAt` at the top sort together with
-`CodeAt`, which is how `SoundTy Γ A (.sort u)` delivers it. -/
-def IsTypeAt (Γ : List Term) (A : Term) : Prop := TypedAt Γ A .type ∧ CodeAt Γ A
-
-/-- Typed at the top sort is typed at `type` outright: the `⊥` witness the
-existential allows is no weaker, since typing is monotone in the type and
-`⊥` is below `type`.  This is `IsTypeAt`'s first half, read at a stage. -/
-theorem TypedAt.apply {Γ Δ : List Term} {A : Term} {σ ρ} {c : TShape}
-    (h : TypedAt Γ A .type) (hAdm : Adm Δ Γ σ ρ) (hc : Interp Δ Γ A σ ρ c) :
-    c.HasType Δ .type := by
-  obtain ⟨a, ha, hca⟩ := h hAdm hc
-  exact hca.mono_r hAdm.ctx _ ha.le_sort .sort
-
-/-- A λ-shape approximating `F` has its label definitionally equal to the
-argument's type at the stage.  In the original this is the function's
-Π-fixedness and `outputAtom_rawPi_fixed_support`; here it is
-`Interp.lam_label_ty` on `SoundTy F (Π A B)`. -/
-def PinApp (Γ : List Term) (F a : Term) : Prop :=
-  ∀ {{Δ : List Term}} {σ ρ} {n} {A : Term} {g : ShapeFun n}, Adm Δ Γ σ ρ →
-    Interp Δ Γ F σ ρ (Shape.T (n := n+1) (ShapeS.lam A g)) → Stable Δ Γ σ a A
-
-/-- The Σ twin, for `snd`: a pair shape approximating `p` has its label
-definitionally equal to the type of `fst p` at the stage. -/
-def PinSnd (Γ : List Term) (p : Term) : Prop :=
-  ∀ {{Δ : List Term}} {σ ρ} {n} {A a₀ : Term} {x y : Shape n}, Adm Δ Γ σ ρ →
-    Interp Δ Γ p σ ρ (Shape.T (n := n+1) (ShapeS.pair A a₀ x y)) →
-    Stable Δ Γ σ (Term.fst p) A
-
-/-- The two gathered over the whole term, structurally — the semantic
-counterpart of the shallow inversions in `Regular.lean`.
-
-A subterm appears here only where `Interp` interprets it, since the only
-consumer is `Interp.to_substTerm`, which recurses exactly where the
-clauses do.  So `id` and `refl` are `True` (their clauses hold no
-interpretation), a `natCase`'s motive and a `tr`'s proof are absent for
-the same reason, and `Y` asks only that its annotation be a type — its
-own typing would have to be proved and nothing reads it. -/
-def Term.Pinned (Γ : List Term) : Term → Prop
-  | .app F a => PinApp Γ F a ∧ F.Pinned Γ ∧ a.Pinned Γ
-  | .lam A b => IsTypeAt Γ A ∧ A.Pinned Γ ∧ b.Pinned (A :: Γ)
-  | .forallE A B | .sigma A B => IsTypeAt Γ A ∧ A.Pinned Γ ∧ B.Pinned (A :: Γ)
-  | .pair A B a b => IsTypeAt Γ A ∧ A.Pinned Γ ∧ B.Pinned (A :: Γ) ∧ a.Pinned Γ ∧ b.Pinned Γ
-  | .fst p => p.Pinned Γ
-  | .snd p => PinSnd Γ p ∧ p.Pinned Γ
-  | .succ n => n.Pinned Γ
-  | .natCase _ M a b => TypedAt Γ M .nat ∧ M.Pinned Γ ∧ a.Pinned Γ ∧ b.Pinned (.nat :: Γ)
-  | .Y A b => IsTypeAt Γ A ∧ A.Pinned Γ ∧ b.Pinned (A :: Γ)
-  | .tr _ A a b C x _ =>
-    IsTypeAt Γ A ∧ A.Pinned Γ ∧ a.Pinned Γ ∧ b.Pinned Γ ∧ C.Pinned (A :: Γ) ∧ x.Pinned Γ
-  | _ => True
-
-/-- `nat` is a type at every stage, so its binders cost nothing. -/
-theorem IsTypeAt.nat {Γ : List Term} : IsTypeAt Γ .nat := by
-  refine ⟨?_, ?_⟩
-  · intro _ _ _ hAdm _ hb
-    exact ⟨.type, .sort', .mono_l hAdm.ctx .nat hb.le_nat⟩
-  · intro _ _ _ hAdm _ hb
-    exact TShape.WF.mono hAdm.ctx hb.le_nat (x := .nat) (show TyEq _ _ _ from .refl .nat)
 
 /-- `zero` is a numeral at every stage. -/
 theorem TypedAt.zero {Γ : List Term} : TypedAt Γ .zero .nat := by
   intro _ _ _ hAdm _ hm
   have hΔ := hAdm.ctx
   exact ⟨.nat, .nat', TShape.HasType.zero.mono_l hΔ hm.le_zero⟩
-
-/-- The successor of the slot a `natCase` branch binds: the slot is a
-numeral because the stage is admissible, so the successor is one too.
-This is the lifted motive's argument at `natCase`. -/
-theorem TypedAt.succ_bvar0 {Γ : List Term} :
-    TypedAt (.nat :: Γ) (.succ (.bvar 0)) .nat := by
-  intro Δ σ ρ hAdm m hm
-  have hΔ := hAdm.ctx
-  refine ⟨.nat, .nat', ?_⟩
-  cases hm with
-  | bot => exact .bot .nat
-  | succ hv hle =>
-    obtain ⟨c, hc, hct, _⟩ := hAdm.lookupCanon (i := 0) .zero
-    have h0 : (ρ 0).2.IsNumeral :=
-      hct.hasType.isNumeral hΔ hc.le_nat
-    have hvty := h0.hasType.mono_l hΔ hv.le_bvar
-    refine TShape.HasType.mono_l hΔ (.succ ?_) hle
-    exact hvty.isNumeral hΔ (.refl (a := .nat) trivial)
 
 /-- Admissibility restricts along a context lift.  A variable of the
 smaller context is one of the bigger (`Lookup.weak'`) and its type is the
@@ -1619,113 +1206,6 @@ theorem Adm.unlift {Δ Γ Γ' : List Term} {l σ ρ} (hΔ : ⊢ Δ) (hΓ : ⊢ �
   obtain ⟨a, ha, hn, hac⟩ := h.lookupCanon (hlk.weak' WΓ)
   obtain ⟨_, hlkty⟩ := hΓ.lookup hlk
   exact ⟨a, ha.unweak hΔ hΓ hlkty WΓ W (fun _ => rfl), hn, by rwa [subst_lift'] at hac⟩
-
-/-- A code's naming survives weakening, the same way a type's does. -/
-theorem CodeAt.weak' {Γ Γ' : List Term} {l : Lift} {t T : Term} (hΓ : ⊢ Γ)
-    (ht : Γ ⊢ t : T) (WΓ : Ctx.Lift' l Γ Γ') (h : CodeAt Γ t) :
-    CodeAt Γ' (t.lift' l) := by
-  intro Δ σ ρ hAdm c hc
-  have hΔ := hAdm.ctx
-  have W := hAdm.stage
-  have := h (hAdm.unlift hΔ hΓ WΓ W) (hc.unweak hΔ hΓ ht WΓ W (fun _ => rfl))
-  rwa [← subst_lift'] at this
-
-theorem TypedAt.weak' {Γ Γ' : List Term} {l : Lift} {t A T : Term} (hΓ : ⊢ Γ)
-    (ht : Γ ⊢ t : T) (WΓ : Ctx.Lift' l Γ Γ') (h : TypedAt Γ t A) :
-    TypedAt Γ' (t.lift' l) (A.lift' l) := by
-  intro Δ σ ρ hAdm m hm
-  have hΔ := hAdm.ctx
-  have W := hAdm.stage
-  obtain ⟨a, ha, hty⟩ := h (hAdm.unlift hΔ hΓ WΓ W) (hm.unweak hΔ hΓ ht WΓ W (fun _ => rfl))
-  exact ⟨a, ha.weak' hΓ WΓ (fun _ => rfl), hty⟩
-
-theorem IsTypeAt.weak' {Γ Γ' : List Term} {l : Lift} {A T : Term} (hΓ : ⊢ Γ)
-    (hA : Γ ⊢ A : T) (WΓ : Ctx.Lift' l Γ Γ') (h : IsTypeAt Γ A) :
-    IsTypeAt Γ' (A.lift' l) :=
-  ⟨h.1.weak' hΓ hA WΓ, h.2.weak' hΓ hA WΓ⟩
-
-theorem PinApp.weak' {Γ Γ' : List Term} {l : Lift} {F a T : Term} (hΓ : ⊢ Γ)
-    (hF : Γ ⊢ F : T) (WΓ : Ctx.Lift' l Γ Γ') (h : PinApp Γ F a) :
-    PinApp Γ' (F.lift' l) (a.lift' l) := by
-  intro Δ σ ρ n A g hAdm hf
-  have hΔ := hAdm.ctx
-  have W := hAdm.stage
-  exact Stable.weak' hΓ WΓ
-    (h (hAdm.unlift hΔ hΓ WΓ W)
-      (hf.unweak hΔ hΓ hF WΓ W (fun _ => rfl)))
-
-theorem PinSnd.weak' {Γ Γ' : List Term} {l : Lift} {p T : Term} (hΓ : ⊢ Γ)
-    (hp : Γ ⊢ p : T) (WΓ : Ctx.Lift' l Γ Γ') (h : PinSnd Γ p) :
-    PinSnd Γ' (p.lift' l) := by
-  intro Δ σ ρ n A a₀ x y hAdm hf
-  have hΔ := hAdm.ctx
-  have W := hAdm.stage
-  exact Stable.weak' (a := .fst p) hΓ WΓ
-    (h (hAdm.unlift hΔ hΓ WΓ W)
-      (hf.unweak hΔ hΓ hp WΓ W (fun _ => rfl)))
-
-theorem Term.Pinned.weak' {t : Term} {Γ Γ' : List Term} {l : Lift} {T : Term} (hΓ : ⊢ Γ)
-    (ht : Γ ⊢ t : T) (W : Ctx.Lift' l Γ Γ') (h : t.Pinned Γ) : (t.lift' l).Pinned Γ' := by
-  induction t generalizing Γ Γ' l T with
-  | bvar | sort | unit | star | nat | zero | id | refl => trivial
-  | succ _ ih => exact ih hΓ (ht.succ_regular (.inl rfl)) W h
-  | fst _ ih =>
-    obtain ⟨_, _, hp⟩ := ht.fst_regular (.inl rfl)
-    exact ih hΓ hp W h
-  | app _ _ ihF iha =>
-    obtain ⟨hp, hF, ha⟩ := h
-    obtain ⟨⟨_, _, hAF⟩, _, hAa⟩ := ht.app_regular (.inl rfl)
-    exact ⟨hp.weak' hΓ hAF W, ihF hΓ hAF W hF, iha hΓ hAa W ha⟩
-  | snd _ ih =>
-    obtain ⟨hp, hpp⟩ := h
-    obtain ⟨_, _, hAnn⟩ := ht.snd_regular (.inl rfl)
-    exact ⟨hp.weak' hΓ hAnn W, ih hΓ hAnn W hpp⟩
-  | lam A b ihA ihb =>
-    obtain ⟨hty, hPA, hPb⟩ := h
-    obtain ⟨⟨u, hA⟩, _, hAb⟩ := ht.lam_regular (.inl rfl)
-    have hAA := hA
-    have hΓA : ⊢ (A :: Γ) := ⟨hΓ, u, hA⟩
-    exact ⟨hty.weak' hΓ hAA W, ihA hΓ hAA W hPA, ihb hΓA hAb W.cons hPb⟩
-  | forallE A B ihA ihB =>
-    obtain ⟨hty, hPA, hPB⟩ := h
-    obtain ⟨⟨u, hA⟩, _, hAB⟩ := ht.forallE_regular (.inl rfl)
-    have hAA := hA
-    have hΓA : ⊢ (A :: Γ) := ⟨hΓ, u, hA⟩
-    exact ⟨hty.weak' hΓ hAA W, ihA hΓ hAA W hPA, ihB hΓA hAB W.cons hPB⟩
-  | sigma A B ihA ihB =>
-    obtain ⟨hty, hPA, hPB⟩ := h
-    obtain ⟨⟨u, hA⟩, _, hAB⟩ := ht.sigma_regular (.inl rfl)
-    have hAA := hA
-    have hΓA : ⊢ (A :: Γ) := ⟨hΓ, u, hA⟩
-    exact ⟨hty.weak' hΓ hAA W, ihA hΓ hAA W hPA, ihB hΓA hAB W.cons hPB⟩
-  | pair A B a b ihA ihB iha ihb =>
-    obtain ⟨hty, hPA, hPB, hPa, hPb⟩ := h
-    obtain ⟨⟨u, hA⟩, ⟨_, hAB⟩, hAa, _, hAb⟩ := ht.pair_regular (.inl rfl)
-    have hAA := hA
-    have hΓA : ⊢ (A :: Γ) := ⟨hΓ, u, hA⟩
-    exact ⟨hty.weak' hΓ hAA W, ihA hΓ hAA W hPA, ihB hΓA hAB W.cons hPB,
-      iha hΓ hAa W hPa, ihb hΓ hAb W hPb⟩
-  | natCase C M a b ihC ihM iha ihb =>
-    obtain ⟨hM, hPM, hPa, hPb⟩ := h
-    obtain ⟨hAM, ⟨_, hAa⟩, _, hAb⟩ := ht.natCase_regular (.inl rfl)
-    have hΓN : ⊢ (.nat :: Γ) := ⟨hΓ, _, .nat⟩
-    have WN : Ctx.Lift' l.cons (.nat :: Γ) (.nat :: Γ') := by
-      simpa using W.cons (A := .nat)
-    have hM' : TypedAt Γ' (M.lift' l) .nat := hM.weak' hΓ hAM W
-    exact ⟨hM', ihM hΓ hAM W hPM, iha hΓ hAa W hPa, ihb hΓN hAb WN hPb⟩
-  | Y A b ihA ihb =>
-    obtain ⟨hty, hPA, hPb⟩ := h
-    obtain ⟨⟨u, hA⟩, _, _, hAb⟩ := ht.Y_regular (.inl rfl)
-    have hAA := hA
-    have hΓA : ⊢ (A :: Γ) := ⟨hΓ, u, hA⟩
-    exact ⟨hty.weak' hΓ hAA W, ihA hΓ hAA W hPA, ihb hΓA hAb W.cons hPb⟩
-  | tr r A a b C X Hp ihA iha ihb ihC ihX ihH =>
-    obtain ⟨hty, hPA, hPa, hPb, hPC, hPX⟩ := h
-    obtain ⟨⟨u, hA⟩, hAa, hAb, _, ⟨_, _, _, hAX, _, _⟩, _, hAC⟩ := ht.tr_regular (.inl rfl)
-    have hAA := hA
-    have hΓA : ⊢ (A :: Γ) := ⟨hΓ, u, hA⟩
-    exact ⟨hty.weak' hΓ hAA W, ihA hΓ hAA W hPA, iha hΓ hAa W hPa, ihb hΓ hAb W hPb,
-      ihC hΓA hAC W.cons hPC, ihX hΓ hAX W hPX⟩
 
 /-- The interpretation is closed under moving a shape up a level.  A shape
 and its lift are equivalent in the order and `Interp` is downward closed,

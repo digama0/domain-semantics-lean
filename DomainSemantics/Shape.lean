@@ -204,53 +204,15 @@ def Shape.IsBot : ∀ {n}, Shape n → Prop
 
 @[simp] theorem Shape.isBot_bot : (bot (n := n)).IsBot := by cases n <;> trivial
 
-def ShapeFun.subst (g : Shape n → Shape n) (σ : Subst) (f : ShapeFun n) : ShapeFun n :=
-  f.map fun e => ⟨e.tm.subst σ, g e.inp, g e.out⟩
-
-def Shape.subst : ∀ {n}, Shape n → Subst → Shape n
-  | 0, .bot, _ => .bot
-  | 0, .sort r, _ => .sort r
-  | _+1, .bot, _ => .bot
-  | _+1, .sort r, _ => .sort r
-  | _+1, .unit r, _ => .unit r
-  | _+1, .nat, _ => .nat
-  | _+1, .zero, _ => .zero
-  | _+1, .succ v, σ => .succ (subst v σ)
-  | _+1, .refl, _ => .refl
-  | _+1, .id r A a b, σ => .id r (A.subst σ) (a.subst σ) (b.subst σ)
-  | _+1, .forallE A B d f, σ =>
-      .forallE (A.subst σ) (B.subst σ.lift) (subst d σ) (ShapeFun.subst (subst · σ) σ f)
-  | _+1, .sigma A B d f, σ =>
-      .sigma (A.subst σ) (B.subst σ.lift) (subst d σ) (ShapeFun.subst (subst · σ) σ f)
-  | _+1, .pair A a x y, σ => .pair (A.subst σ) (a.subst σ) (subst x σ) (subst y σ)
-  | _+1, .lam A f, σ => .lam (A.subst σ) (ShapeFun.subst (subst · σ) σ f)
-
-@[simp] theorem Shape.subst_bot {n} {τ : Subst} : (bot (n := n)).subst τ = .bot := by
-  cases n <;> rfl
-
-@[simp] theorem Shape.subst_sort {n} {r : Bool} {τ : Subst} :
-    (.sort r : Shape n).subst τ = .sort r := by cases n <;> rfl
-
-@[simp] theorem ShapeFun.mem_subst {g : Shape n → Shape n} {σ f} {e' : Entry (Shape n)} :
-    e' ∈ subst g σ f ↔
-      ∃ e ∈ f, e' = ⟨e.tm.subst σ, g e.inp, g e.out⟩ := by
-  simp [subst, eq_comm]
-
 /-- Entries with definitionally equal labels and compatible inputs have
-compatible outputs — **at every later typed stage**.
+compatible outputs, at the stage `Δ`.
 
-The quantification over later stages is what makes the condition stable
-under substitution, and it sits inside the graph clause only, exactly as in
-intgrah's `Shape.Compatible σ` (`Basis/InternalCoherence.lean`),
-whose `lam` clause likewise reads `∀ i j Γ₂ (σ₁ : Γ₂ ⟶ _), … (σ₁ ≫ σ) …`.
-It is needed because a substitution can *create* label equalities — two
-distinct variables becoming definitionally equal — so a merely local
-condition would say nothing about the entries that then collide. -/
+The condition is local to the stage: a shape is never moved to another
+stage, so it need not anticipate label equalities that a substitution of the
+stage would create. -/
 def ShapeFun.Compat (R : List Term → Shape n → Shape n → Prop)
     (Δ : List Term) (T : Term) (f f' : ShapeFun n) : Prop :=
-  ∀ e ∈ f, ∀ e' ∈ f', ∀ (Θ : List Term) (τ : Subst), ⊢ Θ → Ctx.SubstEq Θ τ τ Δ →
-    LabelEq Θ (T.subst τ) (e.tm.subst τ) (T.subst τ) (e'.tm.subst τ) →
-    R Θ (e.inp.subst τ) (e'.inp.subst τ) → R Θ (e.out.subst τ) (e'.out.subst τ)
+  ∀ e ∈ f, ∀ e' ∈ f', LabelEq Δ T e.tm T e'.tm → R Δ e.inp e'.inp → R Δ e.out e'.out
 
 def Shape.Compat : ∀ {n}, List Term → Shape n → Shape n → Prop
   | 0, _, .bot, _ => True
@@ -344,9 +306,8 @@ def Shape.WF (Γ : List Term) : ∀ {n}, Shape n → (o : Option Term := none) �
   -- carries real information, so `IsBot` collapses to `= .bot` and the
   -- collapse clauses disappear from `LE`, `Compat` and `join`
   -- the last conjunct is **internal coherence**, intgrah's
-  -- `IsCoherent`: entries whose labels become definitionally equal at some
-  -- later stage, with compatible inputs there, must have compatible outputs
-  -- there.  It is what makes the graph lookup's joins exist, and it belongs
+  -- `IsCoherent`: entries whose labels are definitionally equal at the
+  -- stage, with compatible inputs, must have compatible outputs.  It is what makes the graph lookup's joins exist, and it belongs
   -- here because `WF` is the single "good shape" predicate the
   -- interpretation will carry anyway.
   -- the last conjunct is the domain label's own typing, which the empty
@@ -503,15 +464,15 @@ theorem ShapeFun.WF.append {Δ : List Term} {n} {Ty : Term} {oB : Option Term}
     (hf : f.WF Δ Ty oB W) (hf' : f'.WF Δ Ty oB W)
     (hx : f.Compat Shape.Compat Δ Ty f')
     (hx' : f'.Compat Shape.Compat Δ Ty f) : (f ++ f').WF Δ Ty oB W := by
-  refine ⟨fun e he => ?_, fun e he e' he' Θ τ hΘ W hlab hin => ?_⟩
+  refine ⟨fun e he => ?_, fun e he e' he' hlab hin => ?_⟩
   · match List.mem_append.1 he with
     | .inl he => exact hf.1 e he
     | .inr he => exact hf'.1 e he
   · match List.mem_append.1 he, List.mem_append.1 he' with
-    | .inl he, .inl he' => exact hf.2 e he e' he' Θ τ hΘ W hlab hin
-    | .inl he, .inr he' => exact hx e he e' he' Θ τ hΘ W hlab hin
-    | .inr he, .inl he' => exact hx' e he e' he' Θ τ hΘ W hlab hin
-    | .inr he, .inr he' => exact hf'.2 e he e' he' Θ τ hΘ W hlab hin
+    | .inl he, .inl he' => exact hf.2 e he e' he' hlab hin
+    | .inl he, .inr he' => exact hx e he e' he' hlab hin
+    | .inr he, .inl he' => exact hx' e he e' he' hlab hin
+    | .inr he, .inr he' => exact hf'.2 e he e' he' hlab hin
 
 /-- The lookup grows when the label moves along a definitional equality
 and the input grows. -/
@@ -544,8 +505,7 @@ theorem ShapeFun.Eval.trans {Δ : List Term} {n} {R : Shape n → Shape n → Pr
 theorem ShapeFun.Compat.retype {R : List Term → Shape n → Shape n → Prop} {Δ : List Term}
     {T T' : Term} {f f' : ShapeFun n} (hT : TyEq Δ T T')
     (h : f.Compat R Δ T f') : f.Compat R Δ T' f' :=
-  fun e he e' he' Θ τ hΘ W hlab hin =>
-    h e he e' he' Θ τ hΘ W (hlab.retype (hT.subst hΘ W).symm) hin
+  fun e he e' he' hlab => h e he e' he' (hlab.retype hT.symm)
 
 theorem ShapeFun.WF.retype {Γ : List Term} {T T' : Term} {oB : Option Term}
     {W : Shape n → Option Term → Prop}
@@ -782,26 +742,6 @@ theorem Shape.le_sigma {Δ : List Term} {n} {A B : Term} {d : Shape n} {f : Shap
   | sigma A' B' d' f' => exact .inr ⟨A', B', d', f', rfl, h.1, h.2.1, h.2.2.1⟩
   | _ => cases h
 
-theorem Shape.lift_subst {n} (m : Nat) {s : Shape n} {τ : Subst} :
-    (s.subst τ).lift m = (s.lift m).subst τ := by
-  induction n generalizing m with
-  | zero => cases s <;> cases m <;> rfl
-  | succ n ih
-  cases m with | zero => cases s <;> rfl | succ m
-  have ihf (f : ShapeFun n) :
-      ShapeFun.lift (lift m) (f.subst (subst · τ) τ)
-        = ShapeFun.subst (subst · τ) τ (ShapeFun.lift (lift m) f) := by
-    induction f with | nil => rfl | cons e f ihl
-    simp only [ShapeFun.lift, ShapeFun.subst, List.map_cons] at ihl ⊢
-    rw [ih, ih, ihl]
-  cases s with
-  | bot | sort | unit | nat | zero | id | refl => rfl
-  | succ v => show ShapeS.succ _ = .succ _; rw [ih]
-  | pair A a x y => show ShapeS.pair .. = .pair _ _ _ _; rw [ih, ih]
-  | lam Af f => show ShapeS.lam .. = ShapeS.lam _ _; rw [ihf]
-  | forallE A B d f => show ShapeS.forallE .. = ShapeS.forallE ..; rw [ih, ihf]
-  | sigma A B d f => show ShapeS.sigma .. = ShapeS.sigma ..; rw [ih, ihf]
-
 /-- Lifting *up* preserves and reflects being information-free. -/
 theorem Shape.lift_isBot {n m} (h : n ≤ m) {s : Shape n} : (s.lift m).IsBot ↔ s.IsBot := by
   induction n generalizing m with
@@ -824,10 +764,7 @@ theorem Shape.lift_isBot {n m} (h : n ≤ m) {s : Shape n} : (s.lift m).IsBot �
   | pair A a x y => exact and_congr (ih h') (ih h')
   | _ => rfl
 
-/-- Lifting *up* preserves and reflects compatibility.  The hereditary
-graph clause goes through because lifting commutes with substitution; note
-the context must be generalised in the induction, since that clause moves
-to a later stage `Θ`. -/
+/-- Lifting *up* preserves and reflects compatibility. -/
 theorem Shape.lift_compat {n m} (h : n ≤ m) {Δ : List Term} {s t : Shape n} :
     (s.lift m).Compat Δ (t.lift m) ↔ s.Compat Δ t := by
   induction n generalizing m Δ with
@@ -842,16 +779,13 @@ theorem Shape.lift_compat {n m} (h : n ≤ m) {Δ : List Term} {s t : Shape n} :
         (ShapeFun.lift (lift m) f') ↔
       ShapeFun.Compat Compat Δ Ty f f' := by
     constructor
-    · intro H e he e' he' Θ τ hΘ W hlab hin
-      have := H _ (ShapeFun.mem_lift.2 ⟨e, he, rfl⟩) _ (ShapeFun.mem_lift.2 ⟨e', he', rfl⟩)
-        Θ τ hΘ W hlab
-      rw [← lift_subst, ← lift_subst, ← lift_subst, ← lift_subst] at this
+    · intro H e he e' he' hlab hin
+      have := H _ (ShapeFun.mem_lift.2 ⟨e, he, rfl⟩) _ (ShapeFun.mem_lift.2 ⟨e', he', rfl⟩) hlab
       exact (ih h').1 (this ((ih h').2 hin))
-    · intro H e'' he'' e''' he''' Θ τ hΘ W hlab hin
+    · intro H e'' he'' e''' he''' hlab hin
       obtain ⟨e, he, rfl⟩ := ShapeFun.mem_lift.1 he''
       obtain ⟨e', he', rfl⟩ := ShapeFun.mem_lift.1 he'''
-      rw [← lift_subst, ← lift_subst] at hin ⊢
-      exact (ih h').2 (H e he e' he' Θ τ hΘ W hlab ((ih h').1 hin))
+      exact (ih h').2 (H e he e' he' hlab ((ih h').1 hin))
   cases s <;> cases t <;> (try rfl)
   · exact and_congr .rfl (and_congr (ih h') ihf)
   · exact and_congr .rfl ihf
@@ -865,15 +799,13 @@ theorem ShapeFun.lift_compat {n m} (h : n ≤ m) {Δ : List Term} {f f' : ShapeF
       (lift (Shape.lift m) f') ↔
     Compat Shape.Compat Δ Ty f f' := by
   constructor
-  · intro H e he e' he' Θ τ hΘ W hlab hin
-    have := H _ (mem_lift.2 ⟨e, he, rfl⟩) _ (mem_lift.2 ⟨e', he', rfl⟩) Θ τ hΘ W hlab
-    rw [← Shape.lift_subst, ← Shape.lift_subst, ← Shape.lift_subst, ← Shape.lift_subst] at this
+  · intro H e he e' he' hlab hin
+    have := H _ (mem_lift.2 ⟨e, he, rfl⟩) _ (mem_lift.2 ⟨e', he', rfl⟩) hlab
     exact (Shape.lift_compat h).1 (this ((Shape.lift_compat h).2 hin))
-  · intro H e₁ he₁ e₂ he₂ Θ τ hΘ W hlab hin
+  · intro H e₁ he₁ e₂ he₂ hlab hin
     obtain ⟨e, he, rfl⟩ := mem_lift.1 he₁
     obtain ⟨e', he', rfl⟩ := mem_lift.1 he₂
-    rw [← Shape.lift_subst, ← Shape.lift_subst] at hin ⊢
-    exact (Shape.lift_compat h).2 (H e he e' he' Θ τ hΘ W hlab ((Shape.lift_compat h).1 hin))
+    exact (Shape.lift_compat h).2 (H e he e' he' hlab ((Shape.lift_compat h).1 hin))
 
 /-- Lifting *up* preserves and reflects well-formedness. -/
 theorem Shape.lift_wf {n m} (h : n ≤ m) {o} {s : Shape n} :
@@ -943,29 +875,6 @@ theorem ShapeFun.codeCanonS_lift_iff {n m} (h : n ≤ m) {Δ : List Term} {B : T
   obtain ⟨a, ha, rfl⟩ := mem_lift.1 he
   exact (Shape.lift_wf h).2 (H a ha)
 
-/-- Substitution composes on shapes, as it does on terms. -/
-theorem Shape.subst_subst {σ τ : Subst} {n} {x : Shape n} :
-    (x.subst σ).subst τ = x.subst (σ.comp τ) := by
-  induction n with | zero => cases x <;> rfl | succ n ih
-  cases x with
-  | bot | sort | unit | nat | zero | refl => rfl
-  | succ v => show ShapeS.succ _ = .succ _; rw [ih]
-  | pair A a x y =>
-    show ShapeS.pair .. = .pair ..
-    simp [DomainSemantics.subst_subst, ih]
-  | id r A a b =>
-    show ShapeS.id .. = .id ..
-    simp [DomainSemantics.subst_subst]
-  | lam Af f =>
-    show ShapeS.lam .. = .lam ..
-    simp [ShapeFun.subst, DomainSemantics.subst_subst, ih]
-  | forallE A B d f =>
-    show ShapeS.forallE .. = .forallE ..
-    simp [ShapeFun.subst, DomainSemantics.subst_subst, Subst.comp_lift, ih]
-  | sigma A B d f =>
-    show ShapeS.sigma .. = .sigma ..
-    simp [ShapeFun.subst, DomainSemantics.subst_subst, Subst.comp_lift, ih]
-
 /-- The total shape domain: a shape together with its level, as `popl27`'s
 `TShape`.  The interpretation quantifies over this, so that the level
 index never appears in the statement of a soundness lemma. -/
@@ -987,9 +896,6 @@ def sort (r : Bool) : TShape := Shape.T (n := 0) (.sort r)
 
 abbrev type : TShape := sort true
 abbrev prop : TShape := sort false
-
-/-- Substitution acts levelwise. -/
-def subst (a : TShape) (τ : Subst) : TShape := ⟨a.1, a.2.subst τ⟩
 
 end TShape
 
@@ -1073,13 +979,6 @@ theorem Shape.LE.trans (hΓ : ⊢ Γ) {n} {s t u : Shape n}
     exact h₁₂.2.1.trans_of ih (h₂₂.2.1.retype h₁₁.1.symm)
   | _ => cases t <;> cases u <;> simp_all [LE]
 
-/-! ## Preservation under typed substitution
-
-The order is stable along a typed substitution.  This is where the label
-relations' `subst` lemmas are consumed, and it is the reason every
-reindexing statement in the development carries `⊢ Θ` and `Θ ⊢ τ : Δ`:
-definitional equality is only stable under typed substitutions. -/
-
 /-! ## The join is a least upper bound
 
 Split as usual: `join_le` (least) needs nothing, while the upper-bound
@@ -1096,156 +995,6 @@ theorem ShapeFun.LE.append {Δ : List Term} {n} {f f' g : ShapeFun n}
   match List.mem_append.1 he with
   | .inl he => exact h₁.1 e he
   | .inr he => exact h₂.1 e he
-
-/-- Being information-free is invariant under substitution, in both
-directions: it is a structural property that never looks at a label. -/
-theorem Shape.isBot_subst_iff {τ : Subst} {n} {s : Shape n} : (s.subst τ).IsBot ↔ s.IsBot := by
-  induction n with | zero => cases s <;> rfl | succ n ih
-  have hg (f : ShapeFun n) :
-      (∀ e ∈ ShapeFun.subst (subst · τ) τ f, e.out.IsBot) ↔ ∀ e ∈ f, e.out.IsBot := by
-    constructor
-    · intro h e he
-      exact ih.1 (h _ (ShapeFun.mem_subst.2 ⟨e, he, rfl⟩))
-    · intro h d hd
-      obtain ⟨e, he, rfl⟩ := ShapeFun.mem_subst.1 hd
-      exact ih.2 (h e he)
-  cases s with
-  | bot => rfl
-  | lam Af f => exact hg f
-  | pair A a x y => exact and_congr ih ih
-  | _ => rfl
-
-/-- Compatibility transports along a typed substitution.  The graph clauses
-go through by *composing* substitutions, which is the whole point of
-quantifying over later stages inside them; the rest is the label lemmas. -/
-theorem ShapeFun.Compat.subst {Δ Θ : List Term} {τ : Subst}
-    (W : Ctx.SubstEq Θ τ τ Δ) {n} {Ty : Term} {f f' : ShapeFun n}
-    (h : f.Compat Shape.Compat Δ Ty f') :
-    (f.subst (Shape.subst · τ) τ).Compat Shape.Compat Θ (Ty.subst τ)
-      (ShapeFun.subst (Shape.subst · τ) τ f') := by
-  intro d hd d' hd' Ξ υ hΞ V hlab hin
-  obtain ⟨e, he, rfl⟩ := mem_subst.1 hd
-  obtain ⟨e', he', rfl⟩ := mem_subst.1 hd'
-  have hcomp : Ctx.SubstEq Ξ (τ.comp υ) (τ.comp υ) Δ := Ctx.SubstEq.comp hΞ V W
-  simp only [subst_subst, Shape.subst_subst] at hlab hin ⊢
-  exact h e he e' he' Ξ (τ.comp υ) hΞ hcomp hlab hin
-
-theorem Shape.Compat.subst {Δ Θ : List Term} {τ : Subst} (hΘ : ⊢ Θ)
-    (W : Ctx.SubstEq Θ τ τ Δ) {n} {x y : Shape n}
-    (h : x.Compat Δ y) : (x.subst τ).Compat Θ (y.subst τ) := by
-  induction n with
-  | zero => cases x <;> cases y <;> simp_all [Compat, Shape.subst]
-  | succ n ih
-  have hfun {Ty : Term} {f f' : ShapeFun n} := @ShapeFun.Compat.subst _ _ _ W n Ty f f'
-  cases x with
-  | bot => trivial
-  | lam Af f =>
-    cases y with | bot => trivial | lam Af' f' => ?_ | _ => cases h
-    exact ⟨h.1.subst hΘ W, hfun h.2⟩
-  | forallE A B d f =>
-    cases y with | bot => trivial | forallE A' B' d' f' => ?_ | _ => cases h
-    exact ⟨h.1.subst hΘ W, ih h.2.1, hfun h.2.2⟩
-  | sigma A B d f =>
-    cases y with | bot => trivial | sigma A' B' d' f' => ?_ | _ => cases h
-    exact ⟨h.1.subst hΘ W, ih h.2.1, hfun h.2.2⟩
-  | succ v =>
-    cases y with | bot => trivial | succ v' => ?_ | _ => cases h
-    exact ih h
-  | refl => cases y with | bot | refl => trivial | _ => cases h
-  | pair a b =>
-    cases y with | bot => trivial | pair A' a' x' y' => ?_ | _ => cases h
-    exact ⟨h.1.subst hΘ W, h.2.1.subst hΘ W, ih h.2.2.1, ih h.2.2.2⟩
-  | id r A a b =>
-    cases y with | bot => trivial | id r' A' a' b' => ?_ | _ => cases h
-    exact ⟨h.1, h.2.subst hΘ W⟩
-  | sort r => cases y with | bot => trivial | sort r' => exact h | _ => cases h
-  | unit r => cases y with | bot => trivial | unit r' => exact h | _ => cases h
-  | nat => cases y with | bot | nat => trivial | _ => cases h
-  | zero => cases y with | bot | zero => trivial | _ => cases h
-
-theorem ShapeFun.WF.subst_of {Δ Θ : List Term} {τ : Subst} {n} {f : ShapeFun n}
-    (hΘ : ⊢ Θ) (W : Ctx.SubstEq Θ τ τ Δ)
-    (ih : ∀ {o} {a : Shape n}, a.WF Δ o → (a.subst τ).WF Θ (o.map (·.subst τ)))
-    (hf : f.WF Δ Ty oB (@Shape.WF Δ _)) :
-    WF Θ (Ty.subst τ) (oB.map (·.subst τ.lift)) (@Shape.WF Θ _)
-      (f.subst (Shape.subst · τ) τ) := by
-  refine ⟨fun d hd => ?_, Compat.subst W hf.2⟩
-  obtain ⟨e, he, rfl⟩ := mem_subst.1 hd
-  have ⟨⟨u, hty⟩, htm, hin, hout⟩ := hf.1 e he
-  refine ⟨⟨u, hty.subst hΘ W⟩, htm.subst hΘ W, ih hin, ?_⟩
-  -- the codomain reads at the substituted label, which is `subst_inst`
-  have h := ih hout
-  cases oB with
-  | none => exact h
-  | some B => simpa [subst_inst] using h
-
-theorem ShapeFun.WFE.subst_of {Δ Θ : List Term} {τ : Subst} {n} {f : ShapeFun n}
-    (ih : ∀ {a : Shape n}, a.WF Δ → (a.subst τ).WF Θ)
-    (hf : f.WFE (Shape.WF Δ)) :
-    WFE (Shape.WF Θ) (subst (Shape.subst · τ) τ f) := by
-  intro d hd
-  obtain ⟨e, he, rfl⟩ := mem_subst.1 hd
-  exact ⟨ih (hf e he).1, ih (hf e he).2⟩
-
-/-- A name substitutes with the shape it names. -/
-nonrec theorem TyEqO.subst {Δ Θ : List Term} {τ : Subst} (hΘ : ⊢ Θ) (W : Ctx.SubstEq Θ τ τ Δ)
-    {o : Option Term} {T' : Term} (h : TyEqO Δ o T') :
-    TyEqO Θ (o.map (·.subst τ)) (T'.subst τ) := by
-  cases o with
-  | none => trivial
-  | some T => exact h.subst hΘ W
-
-nonrec theorem Shape.WF.subst {Δ Θ : List Term} {τ : Subst} (hΘ : ⊢ Θ) (W : Ctx.SubstEq Θ τ τ Δ)
-    {n o} {s : Shape n} (hs : s.WF Δ o) : (s.subst τ).WF Θ (o.map (·.subst τ)) := by
-  induction n generalizing o with
-  | zero => cases s <;> first | trivial | exact hs.subst hΘ W
-  | succ n ih
-  cases s with
-  | bot | zero | refl => trivial
-  | sort | unit | nat => exact hs.subst hΘ W
-  | succ v => exact ih hs
-  | pair A a x y =>
-    have ⟨_, ha, hb, hx, hy⟩ := hs
-    refine ⟨fun hbb => ?_, ha.subst hΘ W, hb.subst hΘ W, ih hx, ih hy⟩
-    exact hs.1 ⟨isBot_subst_iff.1 hbb.1, isBot_subst_iff.1 hbb.2⟩
-  | id r A a b =>
-    have ⟨⟨u, hA⟩, ha, hb, hn⟩ := hs
-    exact ⟨⟨u, hA.subst hΘ W⟩, ha.subst hΘ W, hb.subst hΘ W, hn.subst hΘ W⟩
-  | lam Af f =>
-    refine ⟨?_, fun d hd => ?_, ShapeFun.WF.subst_of hΘ W ih hs.2.2.1, hs.2.2.2.subst hΘ W⟩
-    · intro hnil; simp [ShapeFun.subst] at hnil; exact hs.1 hnil
-    · obtain ⟨e, he, rfl⟩ := ShapeFun.mem_subst.1 hd
-      exact fun hb => hs.2.1 e he (isBot_subst_iff.1 hb)
-  | forallE A B d f | sigma A B d f =>
-    have ⟨⟨u, hA⟩, ⟨v, hB⟩, hd, hf, hn⟩ := hs
-    have hA' := hA.subst hΘ W
-    have hΘA : ⊢ A.subst τ :: Θ := ⟨hΘ, _, hA'⟩
-    refine ⟨⟨u, hA'⟩, ⟨v, ?_⟩, ih hd, hf.subst_of hΘ W ih, hn.subst hΘ W⟩
-    exact hB.subst hΘA (W.lift hA hA')
-
-theorem Shape.join_subst {τ : Subst} {n} {x y : Shape n} :
-    (x.join y).subst τ = (x.subst τ).join (y.subst τ) := by
-  induction n with | zero => cases x <;> cases y <;> rfl | succ n ih
-  cases x with
-  | bot => rfl
-  | lam Af f =>
-    cases y with | lam Af' f' => ?_ | _ => rfl
-    show lam .. = .lam _ _; simp [ShapeFun.subst]
-  | forallE A B d f =>
-    cases y with | forallE A' B' d' f' => ?_ | _ => rfl
-    show ShapeS.forallE .. = .forallE ..
-    simp [ShapeFun.subst, ih]
-  | sigma A B d f =>
-    cases y with | sigma A' B' d' f' => ?_ | _ => rfl
-    show ShapeS.sigma .. = .sigma ..
-    simp [ShapeFun.subst, ih]
-  | succ v =>
-    cases y with | succ v' => ?_ | _ => rfl
-    show succ _ = succ _; rw [ih]
-  | pair A a x₁ y₁ =>
-    cases y with | pair A' a' x' y' => ?_ | _ => rfl
-    show ShapeS.pair .. = .pair _ _ _ _; simp [ih]
-  | _ => cases y <;> rfl
 
 /-! ### Is `IsBot` a usable invariant?
 
@@ -1283,8 +1032,8 @@ nonrec theorem Shape.Compat.symm {n} {Δ : List Term} {a b : Shape n} (hΔ : ⊢
   | succ n ih
   have hfun {Ty : Term} {f g : ShapeFun n} (hfg : f.Compat Compat Δ Ty g) :
       g.Compat Compat Δ Ty f := by
-    intro e he e' he' Θ τ hΘ W hlab hin
-    exact ih hΘ (hfg e' he' e he Θ τ hΘ W hlab.symm (ih hΘ hin))
+    intro e he e' he' hlab hin
+    exact ih hΔ (hfg e' he' e he hlab.symm (ih hΔ hin))
   cases a with
   | bot => cases b <;> trivial
   | lam Af f =>
@@ -1309,58 +1058,6 @@ nonrec theorem Shape.Compat.symm {n} {Δ : List Term} {a b : Shape n} (hΔ : ⊢
   | nat => cases b with | bot | nat => trivial | _ => cases h
   | zero => cases b with | bot | zero => trivial | _ => cases h
 
-/-- The lookup transports along a typed substitution.  Mutual with
-`Shape.LE.subst` across the level: this is the level-`n` statement, and
-the order's own substitution lemma at `n+1` passes its induction
-hypothesis in as `ih`. -/
-theorem ShapeFun.Eval.subst_of {Δ Θ : List Term} {τ : Subst} {n} {f : ShapeFun n}
-    {A a : Term} {x c : Shape n} (hΘ : ⊢ Θ) (W : Ctx.SubstEq Θ τ τ Δ)
-    (ih : ∀ {u v : Shape n}, u.LE Δ v → (u.subst τ).LE Θ (v.subst τ))
-    (H : f.Eval Δ (Shape.LE Δ) A a x c) :
-    Eval Θ (Shape.LE Θ) (subst (Shape.subst · τ) τ f)
-      (A.subst τ) (a.subst τ) (x.subst τ) (c.subst τ) := by
-  induction H with
-  | bot => simp only [Shape.subst_bot]; exact .bot
-  | entry e he hlab hin =>
-    exact .entry _ (mem_subst.2 ⟨e, he, rfl⟩) (hlab.subst hΘ W) (ih hin)
-  | lower hle _ ihe => exact .lower (ih hle) ihe
-  | join hc _ _ ih₁ ih₂ => exact Shape.join_subst ▸ .join (hc.subst hΘ W) ih₁ ih₂
-
-theorem ShapeFun.LE.subst_of {Δ Θ : List Term} {τ : Subst} {n} {f f' : ShapeFun n}
-    (hΘ : ⊢ Θ) (W : Ctx.SubstEq Θ τ τ Δ)
-    (ih : ∀ {a b : Shape n}, a.LE Δ b → (a.subst τ).LE Θ (b.subst τ))
-    (h : f.LE Δ (Shape.LE Δ) (@Shape.WF Δ _) Ty f') :
-    (f.subst (Shape.subst · τ) τ).LE Θ (Shape.LE Θ) (@Shape.WF Θ _) (Ty.subst τ)
-      (f'.subst (Shape.subst · τ) τ) := by
-  refine ⟨fun d hd => ?_, h.2.1.subst_of hΘ W (Shape.WF.subst hΘ W),
-    h.2.2.subst_of hΘ W (Shape.WF.subst hΘ W)⟩
-  obtain ⟨e, he, rfl⟩ := mem_subst.1 hd
-  exact Eval.subst_of hΘ W ih (h.1 e he)
-
-theorem Shape.LE.subst {Δ Θ : List Term} {τ : Subst} (hΘ : ⊢ Θ) (W : Ctx.SubstEq Θ τ τ Δ)
-    {n} {s t : Shape n} (h : s.LE Δ t) : (s.subst τ).LE Θ (t.subst τ) := by
-  induction n with | zero => cases s <;> cases t <;> simp_all [LE, Shape.subst] | succ n ih
-  cases s with
-  | bot => trivial
-  | lam =>
-    cases t with | lam => ?_ | _ => cases h
-    have hw := h.wf.subst hΘ W
-    exact ⟨h.1.subst_of hΘ W ih, hw.1, hw.2.1, h.2.2.2.1.subst hΘ W, hw.2.2.2⟩
-  | succ => cases t <;> (try cases h); exact ih h
-  | refl => cases t <;> (try cases h); trivial
-  | pair =>
-    cases t <;> try exact absurd h id
-    have hw := h.wf.subst hΘ W
-    exact ⟨ih h.1, ih h.2.1, hw.1, h.2.2.2.1.subst hΘ W, h.2.2.2.2.subst hΘ W⟩
-  | id => cases t <;> cases h; exact ⟨‹_›, .subst hΘ W ‹_›⟩
-  | forallE | sigma =>
-    cases t <;> cases h; rename_i h₁ h₂
-    refine ⟨h₁.subst hΘ W, ih h₂.1, h₂.2.1.subst_of hΘ W ih, h₂.2.2.1.subst hΘ W, fun e he => ?_⟩
-    obtain ⟨e₀, he₀, rfl⟩ := ShapeFun.mem_subst.1 he
-    have := (h₂.2.2.2 e₀ he₀).subst hΘ W
-    simpa [subst_inst] using this
-  | _ => cases t <;> simp_all [LE, Shape.subst]
-
 @[simp] theorem Shape.Compat.bot_left {n} {Δ : List Term} {b : Shape n} :
     Compat Δ .bot b := by cases n <;> trivial
 
@@ -1380,9 +1077,9 @@ theorem Shape.Compat.join {n} {Δ : List Term} {y z d : Shape n} (hΔ : ⊢ Δ)
   | lam Af f =>
     cases z with | lam Ag g => ?_ | _ => exact hy
     cases d with | bot => trivial | lam Ah h => ?_ | _ => cases hy
-    refine ⟨hy.1, fun e he e' he' Θ τ hΘ W hlab hin => ?_⟩
-    cases List.mem_append.1 he with | inl he => exact hy.2 e he e' he' Θ τ hΘ W hlab hin | inr he
-    exact (hz.2.retype (hz.1.trans hy.1.symm)) e he e' he' Θ τ hΘ W hlab hin
+    refine ⟨hy.1, fun e he e' he' hlab hin => ?_⟩
+    cases List.mem_append.1 he with | inl he => exact hy.2 e he e' he' hlab hin | inr he
+    exact (hz.2.retype (hz.1.trans hy.1.symm)) e he e' he' hlab hin
   | succ v =>
     cases z with | succ w => ?_ | _ => exact hy
     cases d with | bot => trivial | succ u => ?_ | _ => cases hy
@@ -1398,16 +1095,16 @@ theorem Shape.Compat.join {n} {Δ : List Term} {y z d : Shape n} (hΔ : ⊢ Δ)
     cases z with | forallE A₂ B₂ d₂ g => ?_ | _ => exact hy
     cases d with | bot => trivial | forallE A₃ B₃ d₃ h => ?_ | _ => cases hy
     refine ⟨hy.1, ih hΔ hy.2.1 hz.2.1, ?_⟩
-    intro e he e' he' Θ τ hΘ W hlab hin
-    cases List.mem_append.1 he with | inl he => exact hy.2.2 e he e' he' Θ τ hΘ W hlab hin | inr he
-    exact (hz.2.2.retype (hz.1.1.trans hy.1.1.symm)) e he e' he' Θ τ hΘ W hlab hin
+    intro e he e' he' hlab hin
+    cases List.mem_append.1 he with | inl he => exact hy.2.2 e he e' he' hlab hin | inr he
+    exact (hz.2.2.retype (hz.1.1.trans hy.1.1.symm)) e he e' he' hlab hin
   | sigma A₁ B₁ d₁ f =>
     cases z with | sigma A₂ B₂ d₂ g => ?_ | _ => exact hy
     cases d with | bot => trivial | sigma A₃ B₃ d₃ h => ?_ | _ => cases hy
     refine ⟨hy.1, ih hΔ hy.2.1 hz.2.1, ?_⟩
-    intro e he e' he' Θ τ hΘ W hlab hin
-    cases List.mem_append.1 he with | inl he => exact hy.2.2 e he e' he' Θ τ hΘ W hlab hin | inr he
-    exact (hz.2.2.retype (hz.1.1.trans hy.1.1.symm)) e he e' he' Θ τ hΘ W hlab hin
+    intro e he e' he' hlab hin
+    cases List.mem_append.1 he with | inl he => exact hy.2.2 e he e' he' hlab hin | inr he
+    exact (hz.2.2.retype (hz.1.1.trans hy.1.1.symm)) e he e' he' hlab hin
   | sort | unit | nat | zero | id => cases z <;> exact hy
 
 /-- The graph half of `Shape.Compat.anti_right`, once, for the three
@@ -1415,29 +1112,26 @@ clauses that carry a graph.  The covering fact is a lookup derivation, so
 the coherence of the bigger graph is applied once per matching entry and
 the results recombined; `ih` is the order-antitonicity one level down,
 which the recursion supplies. -/
-theorem ShapeFun.Compat.anti_right_of {Δ : List Term} {n} {f g g' : ShapeFun n}
-    (ih : ∀ {Θ : List Term} {a b b' : Shape n}, ⊢ Θ →
-      a.Compat Θ b → b'.LE Θ b → a.Compat Θ b')
+theorem ShapeFun.Compat.anti_right_of {Δ : List Term} {n} {f g g' : ShapeFun n} (hΔ : ⊢ Δ)
+    (ih : ∀ {a b b' : Shape n}, a.Compat Δ b → b'.LE Δ b → a.Compat Δ b')
     (h : f.Compat Shape.Compat Δ Ty g)
     (hb : ∀ e ∈ g', g.Eval Δ (Shape.LE Δ) Ty e.tm e.inp e.out) :
     f.Compat Shape.Compat Δ Ty g' := by
-  intro e he e' he' Θ τ hΘ W hlab hin
-  suffices key : ∀ {y}, g.Eval Δ (Shape.LE Δ) Ty e'.tm e'.inp y →
-      (e.out.subst τ).Compat Θ (y.subst τ) from key (hb e' he')
+  intro e he e' he' hlab hin
+  suffices key : ∀ {y}, g.Eval Δ (Shape.LE Δ) Ty e'.tm e'.inp y → e.out.Compat Δ y from
+    key (hb e' he')
   intro y hy
   induction hy with
-  | bot => simpa only [Shape.subst_bot] using Shape.Compat.bot_right
-  | entry e₂ he₂ hl₂ hi₂ =>
-    exact h e he e₂ he₂ Θ τ hΘ W (hlab.trans (hl₂.subst hΘ W).symm) (ih hΘ hin (hi₂.subst hΘ W))
-  | lower hle _ ihz => exact ih hΘ ihz (hle.subst hΘ W)
-  | join _ _ _ ih₁ ih₂ =>
-    exact Shape.join_subst ▸ ((ih₁.symm hΘ).join hΘ (ih₂.symm hΘ)).symm hΘ
+  | bot => exact Shape.Compat.bot_right
+  | entry e₂ he₂ hl₂ hi₂ => exact h e he e₂ he₂ (hlab.trans hl₂.symm) (ih hin hi₂)
+  | lower hle _ ihz => exact ih ihz hle
+  | join _ _ _ ih₁ ih₂ => exact ((ih₁.symm hΔ).join hΔ (ih₂.symm hΔ)).symm hΔ
 
 /-- Compatibility is **anti-monotone on the right**.
 
-The graph case is where the hereditary quantification earns its keep: the
-covering entry's label agrees with the query's at the later stage by
-transitivity of `LabelEq`, its input is compatible by the inductive
+The graph case is where the coherence clause earns its keep: the
+covering entry's label agrees with the query's by transitivity of
+`LabelEq`, its input is compatible by the inductive
 hypothesis, so the hypothesis applies there and hands back compatible
 outputs, which the inductive hypothesis pushes back down.
 
@@ -1456,7 +1150,7 @@ theorem Shape.Compat.anti_right {n} {Δ : List Term} {a b b' : Shape n} (hΔ : �
     | bot => cases b' with | bot => trivial | _ => cases hb
     | lam Ag g => ?_ | _ => cases h
     cases b' with | bot => trivial | lam Ag' g' => ?_ | _ => cases hb
-    refine ⟨h.1.trans hb.2.2.2.1.symm, h.2.anti_right_of ih fun e he => ?_⟩
+    refine ⟨h.1.trans hb.2.2.2.1.symm, h.2.anti_right_of hΔ (ih hΔ) fun e he => ?_⟩
     exact (hb.1.1 e he).retype (hb.2.2.2.1.trans h.1.symm)
   | succ v =>
     cases b with
@@ -1488,7 +1182,7 @@ theorem Shape.Compat.anti_right {n} {Δ : List Term} {a b b' : Shape n} (hΔ : �
     | forallE Ab Bb db fb => ?_ | _ => cases h
     cases b' with | bot => trivial | forallE A₁ B₁ e' g' => ?_ | _ => cases hb
     refine ⟨h.1.trans hΔ (hb.1.symm hΔ), ih hΔ h.2.1 hb.2.1, ?_⟩
-    refine h.2.2.anti_right_of ih fun e he => ?_
+    refine h.2.2.anti_right_of hΔ (ih hΔ) fun e he => ?_
     exact (hb.2.2.1.1 e he).retype (hb.1.1.trans h.1.1.symm)
   | sigma A₀ B₀ d f =>
     cases b with
@@ -1496,7 +1190,7 @@ theorem Shape.Compat.anti_right {n} {Δ : List Term} {a b b' : Shape n} (hΔ : �
     | sigma Ab Bb db fb => ?_ | _ => cases h
     cases b' with | bot => trivial | sigma A₁ B₁ e' g' => ?_ | _ => cases hb
     refine ⟨h.1.trans hΔ (hb.1.symm hΔ), ih hΔ h.2.1 hb.2.1, ?_⟩
-    refine h.2.2.anti_right_of ih fun e he => ?_
+    refine h.2.2.anti_right_of hΔ (ih hΔ) fun e he => ?_
     exact (hb.2.2.1.1 e he).retype (hb.1.1.trans h.1.1.symm)
   | sort r =>
     cases b with
@@ -1535,49 +1229,23 @@ theorem Shape.Compat.of_common_upper {n} {Δ : List Term} {a b c : Shape n} (hΔ
     (hc : c.Compat Δ c) (ha : a.LE Δ c) (hb : b.LE Δ c) :
     a.Compat Δ b := hc.anti hΔ ha hb
 
-theorem ShapeFun.Compat.symm {n} {Δ : List Term} {f f' : ShapeFun n}
+theorem ShapeFun.Compat.symm {n} {Δ : List Term} {f f' : ShapeFun n} (hΔ : ⊢ Δ)
     (h : f.Compat Shape.Compat Δ Ty f') : f'.Compat Shape.Compat Δ Ty f :=
-  fun e he e' he' Θ τ hΘ W hlab hin =>
-    (h e' he' e he Θ τ hΘ W hlab.symm (hin.symm hΘ)).symm hΘ
+  fun e he e' he' hlab hin =>
+    (h e' he' e he hlab.symm (hin.symm hΔ)).symm hΔ
 
 /-- Two graphs under a common self-coherent graph are coherent with each
 other.  The shape-level `of_common_upper` cannot be used through a `.lam`
 wrapper any more — that would ask for the λ non-degeneracy of graphs which
 need not have it — so it goes through `anti_right_of` directly. -/
-theorem ShapeFun.Compat.of_common_upper {n} {Δ : List Term} {f f' g : ShapeFun n}
+theorem ShapeFun.Compat.of_common_upper {n} {Δ : List Term} {f f' g : ShapeFun n} (hΔ : ⊢ Δ)
     (hg : g.Compat Shape.Compat Δ Ty g)
     (h₁ : f.LE Δ (Shape.LE Δ) (@Shape.WF Δ _) Ty g)
     (h₂ : f'.LE Δ (Shape.LE Δ) (@Shape.WF Δ _) Ty g) :
     f.Compat Shape.Compat Δ Ty f' :=
-  have anti {Θ : List Term} {a b b' : Shape n} (hΘ : ⊢ Θ) :
-      a.Compat Θ b → b'.LE Θ b → a.Compat Θ b' :=
-    Shape.Compat.anti_right hΘ
-  .anti_right_of anti (hg.anti_right_of anti h₁.1).symm h₂.1
-
-@[simp] theorem Shape.subst_id {n} {s : Shape n} : s.subst .id = s := by
-  induction n with | zero => cases s <;> rfl | succ n ih
-  have hf (f : ShapeFun n) : f.subst (subst · .id) .id = f := by
-    induction f with | nil => rfl | cons e f ihf
-    simp only [ShapeFun.subst, List.map_cons] at ihf ⊢
-    rw [ih, ih, ihf, DomainSemantics.subst_id]
-  cases s with
-  | bot | sort | unit | nat | zero | refl => rfl
-  | succ v => show ShapeS.succ _ = _; rw [ih]
-  | pair A a x y =>
-    show ShapeS.pair .. = _
-    rw [ih, ih, DomainSemantics.subst_id, DomainSemantics.subst_id]
-  | id r A a b =>
-    show ShapeS.id .. = _
-    rw [DomainSemantics.subst_id, DomainSemantics.subst_id, DomainSemantics.subst_id]
-  | lam Af f =>
-    show ShapeS.lam .. = _
-    rw [hf, DomainSemantics.subst_id]
-  | forallE A B d f =>
-    show ShapeS.forallE .. = _
-    rw [ih, hf, DomainSemantics.subst_id, id_lift, DomainSemantics.subst_id]
-  | sigma A B d f =>
-    show ShapeS.sigma .. = _
-    rw [ih, hf, DomainSemantics.subst_id, id_lift, DomainSemantics.subst_id]
+  have anti {a b b' : Shape n} : a.Compat Δ b → b'.LE Δ b → a.Compat Δ b' :=
+    Shape.Compat.anti_right hΔ
+  .anti_right_of hΔ anti ((hg.anti_right_of hΔ anti h₁.1).symm hΔ) h₂.1
 
 /-- **The join keeps a name both sides carry.**  Its structural half is a
 hypothesis, because the two places that need this have it already and
@@ -1621,8 +1289,8 @@ theorem Shape.join_le (hΔ : ⊢ Δ) {n} {x y w : Shape n}
     cases w with | lam Ag g => ?_ | _ => cases h₁
     have h₂' := h₂.1.retype (h₂.2.2.2.1.trans h₁.2.2.2.1.symm)
     have hc : ShapeFun.Compat Compat Δ Af f f' :=
-      h₁.1.2.2.2.of_common_upper h₁.1 h₂'
-    refine ⟨ShapeFun.LE.append hc hc.symm h₁.1 h₂', ?_, ?_, h₁.2.2.2⟩
+      h₁.1.2.2.2.of_common_upper hΔ h₁.1 h₂'
+    refine ⟨ShapeFun.LE.append hc (hc.symm hΔ) h₁.1 h₂', ?_, ?_, h₁.2.2.2⟩
     · exact fun hnil => h₁.2.1 (List.append_eq_nil_iff.1 hnil).1
     · exact fun e he => (List.mem_append.1 he).elim (h₁.2.2.1 e) (h₂.2.2.1 e)
   | forallE A B d f =>
@@ -1631,8 +1299,8 @@ theorem Shape.join_le (hΔ : ⊢ Δ) {n} {x y w : Shape n}
     refine ⟨h₁.1, ih h₁.2.1 h₂.2.1, ?_, ?_, ?_⟩
     · have h₂' := h₂.2.2.1.retype (h₂.1.1.trans h₁.1.1.symm)
       have hc : ShapeFun.Compat Compat Δ A f f' :=
-        h₁.2.2.1.2.2.2.of_common_upper h₁.2.2.1 h₂'
-      exact ShapeFun.LE.append hc hc.symm h₁.2.2.1 h₂'
+        h₁.2.2.1.2.2.2.of_common_upper hΔ h₁.2.2.1 h₂'
+      exact ShapeFun.LE.append hc (hc.symm hΔ) h₁.2.2.1 h₂'
     · have hpi := h₁.1.trans hΔ (h₂.1.symm hΔ)
       exact (ih h₁.2.1 h₂.2.1).wf.join_of h₁.2.2.2.1 (h₂.2.2.2.1.conv hpi.1)
     · have hpi := h₁.1.trans hΔ (h₂.1.symm hΔ)
@@ -1644,8 +1312,8 @@ theorem Shape.join_le (hΔ : ⊢ Δ) {n} {x y w : Shape n}
     refine ⟨h₁.1, ih h₁.2.1 h₂.2.1, ?_, ?_, ?_⟩
     · have h₂' := h₂.2.2.1.retype (h₂.1.1.trans h₁.1.1.symm)
       have hc : ShapeFun.Compat Compat Δ A f f' :=
-        h₁.2.2.1.2.2.2.of_common_upper h₁.2.2.1 h₂'
-      exact ShapeFun.LE.append hc hc.symm h₁.2.2.1 h₂'
+        h₁.2.2.1.2.2.2.of_common_upper hΔ h₁.2.2.1 h₂'
+      exact ShapeFun.LE.append hc (hc.symm hΔ) h₁.2.2.1 h₂'
     · have hpi := h₁.1.trans hΔ (h₂.1.symm hΔ)
       exact (ih h₁.2.1 h₂.2.1).wf.join_of h₁.2.2.2.1 (h₂.2.2.2.1.conv hpi.1)
     · have hpi := h₁.1.trans hΔ (h₂.1.symm hΔ)
@@ -1704,7 +1372,7 @@ theorem Shape.le_join (hΔ : ⊢ Δ) {n} {x y : Shape n} (hx : x.WF Δ) (hy : y.
     cases y with | bot => exact ⟨.refl hx, trivial⟩ | lam Af' f' => ?_ | _ => cases h
     have hxf := hx.2.2.1.forget
     have hyf := hy.2.2.1.forget
-    have hfg := hxf.append (hyf.retype h.1.symm) h.2 h.2.symm
+    have hfg := hxf.append (hyf.retype h.1.symm) h.2 (h.2.symm hΔ)
     refine ⟨⟨.append_left hxf hfg, hx.1, hx.2.1, hx.dom, hx.2.2.2⟩, ?_⟩
     exact ⟨.append_right hyf (hfg.retype h.1), hy.1, hy.2.1, h.1.symm, hy.2.2.2⟩
   | forallE A B d f =>
@@ -1712,7 +1380,7 @@ theorem Shape.le_join (hΔ : ⊢ Δ) {n} {x y : Shape n} (hx : x.WF Δ) (hy : y.
     have ⟨⟨_, hA⟩, ⟨_, hB⟩, hd, hff, _⟩ := hx
     have hxf := hff.forget
     have hyf := hy.2.2.2.1.forget
-    have hfg := hxf.append (hyf.retype h.1.1.symm) h.2.2 h.2.2.symm
+    have hfg := hxf.append (hyf.retype h.1.1.symm) h.2.2 (h.2.2.symm hΔ)
     have hle := ih hd.forget hy.2.2.1.forget h.2.1
     refine ⟨?_, h.1.symm hΔ, hle.2, ?_, hy.2.2.1, hy.2.2.2.1.canon⟩
     · exact ⟨.refl hA hB, hle.1, .append_left hxf hfg, hd, hff.canon⟩
@@ -1722,7 +1390,7 @@ theorem Shape.le_join (hΔ : ⊢ Δ) {n} {x y : Shape n} (hx : x.WF Δ) (hy : y.
     have ⟨⟨_, hA⟩, ⟨_, hB⟩, hd, hff, _⟩ := hx
     have hxf := hff.forget
     have hyf := hy.2.2.2.1.forget
-    have hfg := hxf.append (hyf.retype h.1.1.symm) h.2.2 h.2.2.symm
+    have hfg := hxf.append (hyf.retype h.1.1.symm) h.2.2 (h.2.2.symm hΔ)
     have hle := ih hd.forget hy.2.2.1.forget h.2.1
     refine ⟨?_, h.1.symm hΔ, hle.2, ?_, hy.2.2.1, hy.2.2.2.1.canon⟩
     · exact ⟨.refl hA hB, hle.1, .append_left hxf hfg, hd, hff.canon⟩
@@ -1763,12 +1431,12 @@ theorem Shape.WF.join {n} {Δ : List Term} {y z : Shape n} (hΔ : ⊢ Δ)
     · match List.mem_append.1 he with
       | .inl he => exact hy.2.1 e he
       | .inr he => exact hz.2.1 e he
-    · exact hy.2.2.1.forget.append (hz.2.2.1.forget.retype hc.1.symm) hc.2 hc.2.symm
+    · exact hy.2.2.1.forget.append (hz.2.2.1.forget.retype hc.1.symm) hc.2 (hc.2.symm hΔ)
   | forallE A B d f | sigma A B d f =>
     cases z <;> try exact hy
     refine ⟨hy.1, hy.2.1, ?_, .name ?_ ?_, trivial⟩
     · exact (ih hc.2.1 hy.2.2.1.forget hz.2.2.1.forget).join_of hy.2.2.1 (hz.2.2.1.conv hc.1.1)
-    · exact hy.2.2.2.1.forget.append (hz.2.2.2.1.forget.retype hc.1.1.symm) hc.2.2 hc.2.2.symm
+    · exact hy.2.2.2.1.forget.append (hz.2.2.2.1.forget.retype hc.1.1.symm) hc.2.2 (hc.2.2.symm hΔ)
     refine ShapeFun.codeCanonS_append hΔ hc.1 (fun e he => ?_) hy.2.2.2.1.canon hz.2.2.2.1.canon
     exact (hz.2.2.2.1.1 e he).2.1
   | succ v => cases z with | succ w => exact ih hc hy hz | _ => exact hy
@@ -1839,10 +1507,7 @@ theorem ShapeFun.Eval.compat {Δ : List Term} (hΔ : ⊢ Δ) {n} {f : ShapeFun n
   induction hz with
   | bot => exact .bot_right
   | entry e' he' hlab' hin' =>
-    have := hf e he e' he' Δ .id hΔ (.id hΔ) ?_ ?_
-    · simpa using this
-    · simpa using hlab.trans hlab'.symm
-    simpa using hx.of_common_upper hΔ hin hin'
+    exact hf e he e' he' (hlab.trans hlab'.symm) (hx.of_common_upper hΔ hin hin')
   | lower hle _ ih => exact ih.anti_right hΔ hle
   | join _ _ _ ih₁ ih₂ => exact ((ih₁.symm hΔ).join hΔ (ih₂.symm hΔ)).symm hΔ
 
@@ -2116,22 +1781,6 @@ theorem TShape.bot_le' {Δ : List Term} {a b : TShape} (ha : a.2 = .bot) :
   rw [ha, Shape.lift_bot]
   exact .bot
 
-@[simp] theorem TShape.subst_T {n} {s : Shape n} {τ : Subst} :
-    s.T.subst τ = (s.subst τ).T := rfl
-
-theorem TShape.LE.subst {Δ Θ : List Term} {τ : Subst} (hΘ : ⊢ Θ)
-    (W : Ctx.SubstEq Θ τ τ Δ) {a b : TShape} (h : a.LE Δ b) :
-    (a.subst τ).LE Θ (b.subst τ) := by
-  refine (LE.def hΘ (Nat.le_max_left ..) (Nat.le_max_right ..)).2 ?_
-  show ((a.2.subst τ).lift (max a.1 b.1)).LE Θ
-    ((b.2.subst τ).lift (max a.1 b.1))
-  rw [Shape.lift_subst, Shape.lift_subst]
-  exact (def_mp (Nat.le_max_left ..) (Nat.le_max_right ..) h).subst hΘ W
-
-nonrec theorem TShape.WF.subst {Δ Θ : List Term} {τ : Subst} (hΘ : ⊢ Θ)
-    (W : Ctx.SubstEq Θ τ τ Δ) {a : TShape} {o} (h : a.WF Δ o) :
-    (a.subst τ).WF Θ (o.map (·.subst τ)) := h.subst hΘ W
-
 /-- The join of two information-free shapes is information-free. -/
 theorem TShape.join_eq_bot {a b : TShape} (ha : a.2 = .bot) (hb : b.2 = .bot) :
     (a.join b).2 = .bot := by
@@ -2159,22 +1808,6 @@ theorem TShape.LE.refl_of {Δ : List Term} (hΔ : ⊢ Δ) {j k : Nat} :
   refine (LE.def hΔ (k := max j k + 1) ?_ ?_).2 trivial
   · exact Nat.succ_le_succ (Nat.le_max_left ..)
   · exact Nat.succ_le_succ (Nat.le_max_right ..)
-
-nonrec theorem TShape.Compat.subst {Δ Θ : List Term} {τ : Subst} (hΘ : ⊢ Θ)
-    (W : Ctx.SubstEq Θ τ τ Δ) {a b : TShape} (h : a.Compat Δ b) :
-    (a.subst τ).Compat Θ (b.subst τ) := by
-  show ((a.2.subst τ).lift (max a.1 b.1)).Compat Θ
-    ((b.2.subst τ).lift (max a.1 b.1))
-  rw [Shape.lift_subst, Shape.lift_subst]
-  exact h.subst hΘ W
-
-/-- Substitution is levelwise, so it passes through the join's `lift`s. -/
-theorem TShape.join_subst {τ : Subst} {a b : TShape} :
-    (a.join b).subst τ = (a.subst τ).join (b.subst τ) := by
-  show (⟨max a.1 b.1, ((a.2.lift (max a.1 b.1)).join (b.2.lift (max a.1 b.1))).subst τ⟩
-    : TShape) = ⟨max a.1 b.1, _⟩
-  rw [Shape.join_subst, ← Shape.lift_subst, ← Shape.lift_subst]
-  rfl
 
 /-- The **label-only Π shape**: intgrah's `piAtom`.  A Π-shape with
 no information in it but the syntactic pair.  It is the probe that reads a

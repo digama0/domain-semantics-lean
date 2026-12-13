@@ -312,7 +312,7 @@ theorem IsDefEq.toHasType {Γ : List Term} {e₁ e₂ A : Term}
     have h_B_eq := h_A.instDF hΓ .sort h_B h_fst_eq
     exact .defeq h_B_eq <| .base <| .snd h_A h_B h_B_eq.hasType.1
       (.base (.pair h_A h_B h_Bin (ih_a hΓ).1 (ih_b hΓ).1))
-  | fst_snd _ _ ih_p ih_pair => exact ⟨(ih_pair hΓ).1, (ih_p hΓ).1⟩
+  | fst_snd _ _ _ _ _ _ ih_p ih_pair => exact ⟨(ih_pair hΓ).1, (ih_p hΓ).1⟩
   | nat => exact ⟨.base .nat, .base .nat⟩
   | zero => exact ⟨.base .zero, .base .zero⟩
   | succDF _ ih => exact ⟨.base (.succ (ih hΓ).1), .base (.succ (ih hΓ).2)⟩
@@ -453,7 +453,7 @@ theorem IsDefEq₀.iff' {Γ : List Term} {e₁ e₂ A : Term}
       exact .pair_fst (ih_B ⟨hΓ, _, h_A.hasType.1⟩) (ih_a hΓ) (ih_b hΓ)
     | pair_snd h_A _ _ _ _ _ ih_B ih_a ih_b =>
       exact .pair_snd (ih_B ⟨hΓ, _, h_A.hasType.1⟩) (ih_a hΓ) (ih_b hΓ)
-    | fst_snd _ _ ih_p => exact .fst_snd (ih_p hΓ)
+    | fst_snd _ _ _ _ _ _ ih_p => exact .fst_snd (ih_p hΓ)
     | nat => exact .nat
     | zero => exact .zero
     | succDF _ ih => exact .succDF (ih hΓ)
@@ -987,5 +987,5 @@ theorem not_UIP
   -- has a `refl` shape; soundness would make them the same
   have hw : (Shape.T (n := 1) .refl).WF Γ := TShape.WF.T.2 trivial
   have hr : Interp Γ Γ (.refl true .type) .id .nil (Shape.T (n := 1) .refl) := .refl (.refl hw)
-  have h := ((uip.sound hΓ).eq (.bot hΓ (.id hΓ))).2 hr
+  have h := ((uip.sound hΓ).eq.diag (.bot hΓ (.id hΓ))).2 hr
   cases TShape.le_bot hΓ rfl h.bvar_le

@@ -10,22 +10,20 @@ what soundness says, and proves it rule by rule.
 intgrah bundles its properties into `RawTermProperties` and
 `RawJudgment`, because they are established simultaneously by one
 induction over a structure that also carries category-theoretic data.  We
-do not need the bundle: naturality and the substitution lemma are
-unconditional facts about `Interp`, so they are lemmas in `Interp.lean`,
-directedness is an induction of its own in `Directed.lean`, and only the
-two judgment-indexed properties — `SoundEq` and `SoundTy` — are stated
-here.
+do not need the bundle: the substitution lemma is an unconditional fact
+about `Interp`, so it is a lemma in `Interp.lean`, there is no naturality
+because the stage's context never moves.
 
 | his | here |
 |---|---|
 | `SourceAdmissible σ ρ` | `Adm` |
-| `HasIdeality Γ t` | `SoundDir`, an induction of its own first |
-| `HasRenaming` + `HasSubstitution` | a lemma: `Interp.subst` |
-| reindexing along `σ` (functoriality, free) | a lemma: `Interp.subst` |
-| `HasEquality Γ t t'` | `SoundEq` |
+| `HasIdeality Γ t` | `DirAt` |
+| `HasRenaming` + `HasSubstitution` | lemmas: `Interp.weak'`, `Interp.of_substTerm` |
+| reindexing along `σ` (functoriality, free) | absent: the stage's context never moves |
+| `HasEquality Γ t t'` | `SoundEq` (across two stages, as his `Agrees`) |
 | `HasFixedness Γ t A` | `SoundTy` |
 | `PiReady Γ A B` | absent; it collapses into directedness |
-| `RawJudgment` (6 fields) | `SoundEq` and `SoundTy`, proved together |
+| `RawJudgment` (6 fields) | `Sound`: `SoundEq`, `SoundTy`, `DirAt` |
 
 Two of his notions have no counterpart because they are artefacts of the
 ideal-theoretic setting rather than content: `RawValue = ΩLower` (a value
@@ -39,10 +37,8 @@ namespace DomainSemantics
 
 These are lemmas about `Interp` alone, but every one of them needs two
 approximants of a substituted slot to have a common upper bound, so they
-sit after `IsDefEq.dir` rather than beside the rest of `Interp`'s theory.
-None of them carries a directedness premise: directedness comes from the
-stage's typing (`Ctx.SubstEq.dir`), which they carry anyway, for the
-strengthening and for knowing where the substitution ends. -/
+take the substitution's directedness (`Subst.Dir`), which the soundness
+induction supplies from the substituted terms' own. -/
 
 /-- The merge under a binder, shared by every clause that has one: each
 element of the list contributes a valuation whose slot `0` is the
@@ -50,8 +46,8 @@ binder's own and whose tail approximates `θ`, and the tails fold to one
 valuation that serves them all. -/
 theorem Interp.body_merge {Δ Γ₀ Γ' Γ'' : List Term} {A₀ : Term} {α : Type} {b : Term}
     {θ σ ρ} (hΔ : ⊢ Δ)
-    (hΓ' : ⊢ Γ') (Wθ : Ctx.SubstEq Γ' θ θ Γ₀) (WΓ : Ctx.Lift' (.skip .refl) Γ' Γ'')
-    (W : Ctx.SubstEq Δ σ σ Γ') (hwρ : Valuation.WF Δ Γ' ρ)
+    (hΓ' : ⊢ Γ') (Wθ : Ctx.SubstEq Γ' θ θ Γ₀) (hθ : θ.Dir Γ' Γ₀)
+    (WΓ : Ctx.Lift' (.skip .refl) Γ' Γ'') (hAdm : Adm Δ Γ' σ ρ)
     {l : List α} {tm : α → Term} {inp out : α → TShape}
     (hdcons : ∀ e ∈ l, Ctx.SubstEq Δ (σ.cons (tm e)) (σ.cons (tm e)) Γ'')
     (ih : ∀ {e : α}, e ∈ l → ∀ {m₂},
@@ -72,7 +68,7 @@ theorem Interp.body_merge {Δ Γ₀ Γ' Γ'' : List Term} {A₀ : Term} {α : Ty
     obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hρ''
     refine fun {_ _} hlk => unweak_slot hΔ hΓ' WΓ (Wθ.lookup hlk) ?_ ((hall p hp).2 (.succ hlk))
     exact hdcons p.1 (hps ▸ List.mem_map.2 ⟨p, hp, rfl⟩)
-  obtain ⟨hAj, hles⟩ := Valuation.Approx.foldr hΔ W hwρ hΓ' Wθ htail
+  obtain ⟨hAj, hles⟩ := Valuation.Approx.foldr hAdm hθ htail
   refine ⟨_, hAj, fun e he => ?_⟩
   -- the element's own valuation is below the fold, slot by slot
   obtain ⟨p, hp, rfl⟩ : ∃ p ∈ ps, p.1 = e := by
@@ -87,87 +83,30 @@ theorem Interp.body_merge {Δ Γ₀ Γ' Γ'' : List Term} {A₀ : Term} {α : Ty
   | zero => exact hzero
   | succ hlk => exact hles _ (List.mem_map.2 ⟨p, hp, rfl⟩) hlk
 
-/-- **Saturation carries under a binder.**  The binder's own slot `y` is
-kept, and the tail is saturated by the hypothesis — so the valuation
-never grows except where the substitution's own argument lives, which is
-why this closes instead of cascading.
-
-`hd` is what the binder costs: *somewhere* among the valuations
-approximating `θ`, the annotation has an approximant typing `y`.  At a
-graph entry that is the clause's own `hdom` transported; at `natCase` and
-`Y` it is the scrutinee's — resp. the tower's — `TypedAt`. -/
-theorem Subst.Saturates.lift {Δ Γ Γ' : List Term} {A : Term} {u : Bool} {θ σ ρ : _} {e y}
-    (hΔ : ⊢ Δ) (hΓ : ⊢ Γ) (hΓ' : ⊢ Γ')
-    (Wθ : Ctx.SubstEq Γ' θ θ Γ) (Wσ : Ctx.SubstEq Δ σ σ Γ')
-    (hwρ : ρ.WF Δ Γ')
-    (hcons : Ctx.SubstEq Δ (σ.cons e) (σ.cons e) (A.subst θ :: Γ'))
-    (hwy : y.WF Δ) (hAt : Γ ⊢ A : .sort u) (hAty : IsTypeAt Γ A)
-    (hd : ∃ ρ_d d, ρ.Approx Δ Γ' Γ θ σ ρ_d ∧
-      Interp Δ Γ A (θ.comp σ) ρ_d d ∧ d.Named Δ y e)
-    (hSat : θ.Saturates Δ Γ Γ' σ ρ) :
-    θ.lift.Saturates Δ (A :: Γ) (A.subst θ :: Γ') (σ.cons e) (ρ.push y) := by
-  intro ρ' hρ'
-  obtain ⟨ρ_d, d, hApd, hdI, hyd⟩ := hd
-  -- the tail approximates `θ` one context down
-  have htail : ρ.Approx Δ Γ' Γ θ σ ρ'.tail := by
-    intro i A' hlk
-    exact Interp.unweak_slot hΔ hΓ' (.skip .refl) (Wθ.lookup hlk) hcons (hρ' (.succ hlk))
-  -- saturate the tail together with the annotation's witness
-  obtain ⟨hApj, hlj₁, hlj₂⟩ := htail.join hΔ Wσ hwρ hΓ' Wθ hApd
-  obtain ⟨ρ'', hle, hAp, hAdm⟩ := hSat hApj
-  refine ⟨ρ''.push y, fun {_ _} hlk => ?_, fun {_ _} hlk => ?_, ?_⟩
-  · cases hlk with
-    | zero => exact Interp.le_bvar (i := 0) (ρ := ρ.push y) (hρ' .zero)
-    | succ hlk => exact (hlj₁ hlk).trans hΔ (hle hlk)
-  · cases hlk with
-    | zero => exact .bvar .zero (.refl hwy)
-    | succ hlk
-    have hAi : Interp Δ Γ' (θ _) ((σ.cons e).lift_l Lift.refl.skip) ρ (ρ'' _) := hAp hlk
-    have := Interp.weak' (Γ' := A.subst θ :: Γ') (ρ' := ρ.push y) hΓ' hAi (.skip .refl) fun _ => rfl
-    simpa using this
-  · -- and the extended valuation is admissible, by `Adm.cons`
-    have hdI' : Interp Δ Γ A (θ.comp σ) ρ'' d :=
-      hdI.mono_val hΔ (fun {_ _} hlk => (hlj₂ hlk).trans hΔ (hle hlk))
-    have hstage : (θ.lift).comp (σ.cons e) = (θ.comp σ).cons e := by
-      funext i; cases i with | zero => rfl | succ i => exact lift_subst_cons
-    rw [hstage]
-    have Wcomp : Ctx.SubstEq Δ ((θ.comp σ).cons e) ((θ.comp σ).cons e) (A :: Γ) := by
-      refine .cons (Wσ.comp hΔ Wθ) hAt ?_
-      cases hcons with | cons _ _ hhd
-      show Δ ⊢ e ≡ e : A.subst (θ.comp σ)
-      rw [← subst_subst]
-      exact hhd
-    exact hAdm.cons Wcomp hΓ hdI' ⟨hyd, hAty.2 hAdm hdI'⟩
-
-/-! ### Weakening the clause conditions
-
-These restrict along a context lift, and what restricts with them is the
-*stage*: `Ctx.SubstEq.lift_l` for the substitution and `Adm.unlift` for
-the valuation.  Only `natCase` needs them, for the motive it reads one
-context deeper. -/
-
 /-- **Substitution in the term, the analytic direction.**  An approximant
 of `t[θ]` is an approximant of `t` at the composed stage, under *some*
 valuation whose slots approximate the `θ i`.
 
 The clauses' `Γ`-level premises come back from the subject's typing by
-shallow inversion (`Regular.lean`), and their
-semantic ones — a binder's annotation being a type, an eliminator's label
-being the subject's own — from `Term.Pinned`, which is the original's
-`HasFixedness` threaded structurally.  The `bvar` case is where the
+shallow inversion (`Regular.lean`), and their semantic ones are
+statements in `Δ`, which the substitution does not touch.  That includes
+what makes a binder's extended stage admissible: each binder clause
+carries its slot's code (the domain code at `lam`, `forallE` and
+`sigma`, the slot itself at `pair`, `Y`, `tr` and `natCase_succ`), so
+the lemma reads nothing beyond the interpretation.  The `bvar` case is where the
 valuation is built (slot `i` holds the approximant, every other slot
 `⊥`), the merges are `Valuation.Approx.foldr`, through `body_merge` under
 a binder, and `Y` runs on the tower.
 
-Directedness of each in-range `θ i` is read off `Ctx.SubstEq.dir`, which
-is why this sits after `IsDefEq.dir` and carries no premise of its own
-for it; `popl27` uses its global `compat_join` here.  Labels need no stage
+Directedness of each in-range `θ i` is the premise `hθ`, carried under a
+binder by `Subst.Dir.lift`; `popl27` uses its global `compat_join` here.
+Labels need no stage
 lemma, `A[θ ∘ σ]` and `A[θ][σ]` being equal on the nose
 (`subst_subst`). -/
 theorem Interp.to_substTerm {Δ : List Term} (hΔ : ⊢ Δ)
     {t : Term} {Γ Γ' : List Term} {θ σ ρ m T} (hΓ : ⊢ Γ) (hAnn : Γ ⊢ t : T)
-    (hPin : t.Pinned Γ) (hΓ' : ⊢ Γ') (Wθ : Ctx.SubstEq Γ' θ θ Γ) (Wσ : Ctx.SubstEq Δ σ σ Γ')
-    (hAdm : Adm Δ Γ' σ ρ) (hSat : θ.Saturates Δ Γ Γ' σ ρ)
+    (hΓ' : ⊢ Γ') (Wθ : Ctx.SubstEq Γ' θ θ Γ) (hθ : θ.Dir Γ' Γ) (Wσ : Ctx.SubstEq Δ σ σ Γ')
+    (hAdm : Adm Δ Γ' σ ρ)
     (H : Interp Δ Γ' (t.subst θ) σ ρ m) :
     ∃ ρ', Interp Δ Γ t (θ.comp σ) ρ' m ∧ ρ.Approx Δ Γ' Γ θ σ ρ' := by
   induction t generalizing Γ Γ' θ σ ρ m T with
@@ -198,52 +137,43 @@ theorem Interp.to_substTerm {Δ : List Term} (hΔ : ⊢ Δ)
   | succ N ih =>
     have hΔ := hAdm.ctx
     cases H with | bot => exact ⟨.nil, .bot, .nil⟩ | succ hv hle
-    obtain ⟨ρ', hv', hA⟩ := ih hΓ (hAnn.succ_regular (.inl rfl)) hPin hΓ' Wθ Wσ hAdm hSat hv
+    obtain ⟨ρ', hv', hA⟩ := ih hΓ (hAnn.succ_regular (.inl rfl)) hΓ' Wθ hθ Wσ hAdm hv
     exact ⟨ρ', .succ hv' hle, hA⟩
   | app F a ihF iha =>
     obtain ⟨⟨_, _, hAF⟩, _, hAa⟩ := hAnn.app_regular (.inl rfl)
-    obtain ⟨hpin, hPF, hPa⟩ := hPin
     cases H with | bot => exact ⟨.nil, .bot, .nil⟩ | app hF hx hev hle hty
-    obtain ⟨ρ₁, hF', hA₁⟩ := ihF hΓ hAF hPF hΓ' Wθ Wσ hAdm hSat hF
-    obtain ⟨ρ₂, hx', hA₂⟩ := iha hΓ hAa hPa hΓ' Wθ Wσ hAdm hSat hx
-    obtain ⟨hAj, hl₁, hl₂⟩ := hA₁.join hΔ Wσ hAdm.wf hΓ' Wθ hA₂
-    obtain ⟨ρ₃, hle₃, hAp₃, hAdm₃⟩ := hSat hAj
-    rw [subst_subst] at hev
-    have hF₃ := hF'.mono_val hΔ (fun {_ _} hlk => (hl₁ hlk).trans hΔ (hle₃ hlk))
-    refine ⟨ρ₃, .app hF₃ ?_ hev hle (hpin hAdm₃ hF₃), hAp₃⟩
-    exact hx'.mono_val hΔ (fun {_ _} hlk => (hl₂ hlk).trans hΔ (hle₃ hlk))
+    obtain ⟨ρ₁, hF', hA₁⟩ := ihF hΓ hAF hΓ' Wθ hθ Wσ hAdm hF
+    obtain ⟨ρ₂, hx', hA₂⟩ := iha hΓ hAa hΓ' Wθ hθ Wσ hAdm hx
+    obtain ⟨hAj, hl₁, hl₂⟩ := hA₁.join hAdm hθ hA₂
+    rw [subst_subst] at hev hty
+    exact ⟨_, .app (hF'.mono_val hΔ hl₁) (hx'.mono_val hΔ hl₂) hev hle hty, hAj⟩
   | fst p ih =>
     cases H with | bot => exact ⟨.nil, .bot, .nil⟩ | fst hp hle
     obtain ⟨_, _, hAp⟩ := hAnn.fst_regular (.inl rfl)
-    obtain ⟨ρ', hp', hA⟩ := ih hΓ hAp hPin hΓ' Wθ Wσ hAdm hSat hp
+    obtain ⟨ρ', hp', hA⟩ := ih hΓ hAp hΓ' Wθ hθ Wσ hAdm hp
     exact ⟨ρ', .fst hp' hle, hA⟩
   | snd p ih =>
-    obtain ⟨hpin, hPp⟩ := hPin
-    cases H with | bot => exact ⟨.nil, .bot, .nil⟩ | snd hp hev hle hty
+    cases H with | bot => exact ⟨.nil, .bot, .nil⟩ | snd hp hev hle
     obtain ⟨_, _, hAp⟩ := hAnn.snd_regular (.inl rfl)
-    obtain ⟨ρ', hp', hA⟩ := ih hΓ hAp hPp hΓ' Wθ Wσ hAdm hSat hp
-    obtain ⟨ρ₃, hle₃, hAp₃, hAdm₃⟩ := hSat hA
+    obtain ⟨ρ', hp', hA⟩ := ih hΓ hAp hΓ' Wθ hθ Wσ hAdm hp
     simp only [Term.subst, subst_subst] at hev
-    have hp₃ := hp'.mono_val hΔ hle₃
-    exact ⟨ρ₃, .snd hp₃ hev hle (hpin hAdm₃ hp₃), hAp₃⟩
+    exact ⟨ρ', .snd hp' hev hle, hA⟩
   | refl r a ih =>
     cases H with
     | bot => exact ⟨.nil, .bot, .nil⟩
     | refl hle => exact ⟨.nil, .refl hle, .nil⟩
   | id r A a b ihA iha ihb =>
     obtain ⟨⟨u, hA⟩, hat, hbt⟩ := hAnn.id_regular (.inl rfl)
-    obtain ⟨hPA, hPa, hPb⟩ := hPin
     cases H with | bot => exact ⟨.nil, .bot, .nil⟩ | id hle
     simp only [subst_subst] at hle
     exact ⟨.nil, .id hle ⟨u, hA⟩ hat hbt, .nil⟩
   | lam A b ihA ihb =>
     obtain ⟨⟨u, hA⟩, _, hAb⟩ := hAnn.lam_regular (.inl rfl)
     have hAA := hA
-    obtain ⟨hAty, hPA, hPb⟩ := hPin
     have hAθ : Γ' ⊢ A.subst θ ≡ A.subst θ : .sort u := hA.subst hΓ' Wθ
     cases H with
     | bot => exact ⟨.nil, .bot, .nil⟩
-    | @lam _ _ _ _ n g d _ _ hAint hdty hwf hNV hbody hle
+    | @lam _ _ _ _ n g d _ _ hAint hdty hc hwf hNV hbody hle
     simp only [subst_subst] at hwf hle
     -- the entries' label terms are typed at the annotation, so each
     -- extends the stage
@@ -254,33 +184,20 @@ theorem Interp.to_substTerm {Δ : List Term} (hΔ : ⊢ Δ)
       rw [subst_subst]
       exact (hwf.2.2.1.1 e he).2.1
     -- the source-side `isType`, through the `Γ`-side one
-    have hisTypeSrc' (b) (hb : Interp Δ Γ' (A.subst θ) σ ρ b) :
-        b.HasType Δ .type ∧ b.WF Δ ((A.subst θ).subst σ) := by
-      obtain ⟨ρ_b, hb', hApb⟩ := ihA hΓ hAA hPA hΓ' Wθ Wσ hAdm hSat hb
-      obtain ⟨ρ_s, hles, hAps, hAdms⟩ := hSat hApb
-      rw [subst_subst]
-      have hb := hb'.mono_val hΔ hles
-      exact ⟨hAty.1.apply hAdms hb, hAty.2 hAdms hb⟩
-    have hisTypeSrc := fun b hb => (hisTypeSrc' b hb).1
-    have hAdmE : ∀ e ∈ g, Adm Δ (A.subst θ :: Γ') (σ.cons e.tm) (ρ.push e.inp.T) :=
-      fun e he => Adm.cons hAdm (hcons e he) hΓ' hAint ⟨hNV e he, (hisTypeSrc' _ hAint).2⟩
-    have hSatE (e) (he : e ∈ g) : Subst.Saturates Δ (A :: Γ) (A.subst θ :: Γ')
-        θ.lift (σ.cons e.tm) (ρ.push e.inp.T) := by
-      obtain ⟨ρ_d, hd', hApd⟩ := ihA hΓ hAA hPA hΓ' Wθ Wσ hAdm hSat hAint
-      refine .lift hΔ hΓ hΓ' Wθ Wσ hAdm.wf (hcons e he) ?_ hA hAty ?_ hSat
-      · exact TShape.WF.T.2 (hwf.2.2.1.1 e he).2.2.1
-      exact ⟨ρ_d, _, hApd, hd', hNV e he⟩
-    obtain ⟨ρ₁, hA', hAp₁⟩ := ihA hΓ hAA hPA hΓ' Wθ Wσ hAdm hSat hAint
+    have hAdmE e (he : e ∈ g) : Adm Δ (A.subst θ :: Γ') (σ.cons e.tm) (ρ.push e.inp.T) :=
+      Adm.cons hAdm (hcons e he) hΓ' hAint ⟨hNV e he, hc⟩
+    obtain ⟨ρ₁, hA', hAp₁⟩ := ihA hΓ hAA hΓ' Wθ hθ Wσ hAdm hAint
     obtain ⟨ρ₂, hAp₂, hbody'⟩ :=
-      body_merge (Γ₀ := Γ) (A₀ := A) (b := b) hΔ hΓ' Wθ (.skip .refl) Wσ hAdm.wf
+      body_merge (Γ₀ := Γ) (A₀ := A) (b := b) hΔ hΓ' Wθ hθ (.skip .refl) hAdm
         (l := g) (tm := fun e => e.tm) (inp := fun e => e.inp.T)
         (out := fun e => e.out.T) hcons
         (fun {e} he {m₂} hb₂ =>
-          ihb ⟨hΓ, _, hA⟩ hAb hPb ⟨hΓ', _, hAθ⟩ (Wθ.lift hA hAθ) (hcons e he)
-            (hAdmE e he) (hSatE e he) hb₂)
+          ihb ⟨hΓ, _, hA⟩ hAb ⟨hΓ', _, hAθ⟩ (Wθ.lift hA hAθ) (hθ.lift hΓ' Wθ) (hcons e he)
+            (hAdmE e he) hb₂)
         hbody
-    obtain ⟨hAj, hl₁, hl₂⟩ := Valuation.Approx.join hΔ Wσ hAdm.wf hΓ' Wθ hAp₁ hAp₂
-    refine ⟨_, .lam (mono_val hΔ hl₁ hA') hdty hwf hNV (fun e he => ?_) hle ⟨u, hA⟩, hAj⟩
+    obtain ⟨hAj, hl₁, hl₂⟩ := Valuation.Approx.join hAdm hθ hAp₁ hAp₂
+    rw [subst_subst] at hc
+    refine ⟨_, .lam (mono_val hΔ hl₁ hA') hdty hc hwf hNV (fun e he => ?_) hle ⟨u, hA⟩, hAj⟩
     refine mono_val hΔ (fun {_ _} hlk => ?_) (hbody' e he)
     cases hlk with
     | zero => exact TShape.LE.refl (hwf.2.2.1.1 e he).2.2.1
@@ -289,7 +206,6 @@ theorem Interp.to_substTerm {Δ : List Term} (hΔ : ⊢ Δ)
     obtain ⟨⟨u, hA⟩, v, hB⟩ := hAnn.forallE_regular (.inl rfl)
     have hAA := hA
     have hAB := hB
-    obtain ⟨hAty, hPA, hPB⟩ := hPin
     have hAθ : Γ' ⊢ A.subst θ ≡ A.subst θ : .sort u := hA.subst hΓ' Wθ
     cases H with
     | bot => exact ⟨.nil, .bot, .nil⟩
@@ -301,32 +217,18 @@ theorem Interp.to_substTerm {Δ : List Term} (hΔ : ⊢ Δ)
       show Δ ⊢ e.tm ≡ e.tm : (A.subst θ).subst σ
       rw [subst_subst]
       exact (hwf.2.2.2.1.1 e he).2.1
-    have hisTypeSrc' (b) (hb : Interp Δ Γ' (A.subst θ) σ ρ b) :
-        b.HasType Δ .type ∧ b.WF Δ ((A.subst θ).subst σ) := by
-      obtain ⟨ρ_b, hb', hApb⟩ := ihA hΓ hAA hPA hΓ' Wθ Wσ hAdm hSat hb
-      obtain ⟨ρ_s, hles, hAps, hAdms⟩ := hSat hApb
-      rw [subst_subst]
-      have hb := hb'.mono_val hΔ hles
-      exact ⟨hAty.1.apply hAdms hb, hAty.2 hAdms hb⟩
-    have hisTypeSrc := fun b hb => (hisTypeSrc' b hb).1
-    have hAdmE : ∀ e ∈ g, Adm Δ (A.subst θ :: Γ') (σ.cons e.tm) (ρ.push e.inp.T) :=
-      fun e he => Adm.cons hAdm (hcons e he) hΓ' hAint ⟨hNV e he, (hisTypeSrc' _ hAint).2⟩
-    have hSatE (e) (he : e ∈ g) : Subst.Saturates Δ (A :: Γ) (A.subst θ :: Γ')
-        θ.lift (σ.cons e.tm) (ρ.push e.inp.T) := by
-      obtain ⟨ρ_d, hd', hApd⟩ := ihA hΓ hAA hPA hΓ' Wθ Wσ hAdm hSat hAint
-      refine .lift hΔ hΓ hΓ' Wθ Wσ hAdm.wf (hcons e he) ?_ hA hAty ?_ hSat
-      · exact TShape.WF.T.2 (hwf.2.2.2.1.1 e he).2.2.1
-      exact ⟨ρ_d, _, hApd, hd', hNV e he⟩
-    obtain ⟨ρ₁, hA', hAp₁⟩ := ihA hΓ hAA hPA hΓ' Wθ Wσ hAdm hSat hAint
+    have hAdmE e (he : e ∈ g) : Adm Δ (A.subst θ :: Γ') (σ.cons e.tm) (ρ.push e.inp.T) :=
+      Adm.cons hAdm (hcons e he) hΓ' hAint ⟨hNV e he, subst_subst ▸ hwf.2.2.1⟩
+    obtain ⟨ρ₁, hA', hAp₁⟩ := ihA hΓ hAA hΓ' Wθ hθ Wσ hAdm hAint
     obtain ⟨ρ₂, hAp₂, hbody'⟩ :=
-      body_merge (Γ₀ := Γ) (A₀ := A) (b := B) hΔ hΓ' Wθ (.skip .refl) Wσ hAdm.wf
+      body_merge (Γ₀ := Γ) (A₀ := A) (b := B) hΔ hΓ' Wθ hθ (.skip .refl) hAdm
         (l := g) (tm := fun e => e.tm) (inp := fun e => e.inp.T)
         (out := fun e => e.out.T) hcons
         (fun {e} he {m₂} hb₂ =>
-          ihB ⟨hΓ, _, hA⟩ hAB hPB ⟨hΓ', _, hAθ⟩ (Wθ.lift hA hAθ) (hcons e he)
-            (hAdmE e he) (hSatE e he) hb₂)
+          ihB ⟨hΓ, _, hA⟩ hAB ⟨hΓ', _, hAθ⟩ (Wθ.lift hA hAθ) (hθ.lift hΓ' Wθ) (hcons e he)
+            (hAdmE e he) hb₂)
         hbody
-    obtain ⟨hAj, hl₁, hl₂⟩ := Valuation.Approx.join hΔ Wσ hAdm.wf hΓ' Wθ hAp₁ hAp₂
+    obtain ⟨hAj, hl₁, hl₂⟩ := Valuation.Approx.join hAdm hθ hAp₁ hAp₂
     refine ⟨_, .forallE (mono_val hΔ hl₁ hA') hdty hwf hNV ?_ hle ⟨u, hA⟩ ⟨v, hB⟩, hAj⟩
     intro e he
     refine mono_val hΔ (fun {_ _} hlk => ?_) (hbody' e he)
@@ -337,7 +239,6 @@ theorem Interp.to_substTerm {Δ : List Term} (hΔ : ⊢ Δ)
     obtain ⟨⟨u, hA⟩, v, hB⟩ := hAnn.sigma_regular (.inl rfl)
     have hAA := hA
     have hAB := hB
-    obtain ⟨hAty, hPA, hPB⟩ := hPin
     have hAθ : Γ' ⊢ A.subst θ ≡ A.subst θ : .sort u := hA.subst hΓ' Wθ
     cases H with
     | bot => exact ⟨.nil, .bot, .nil⟩
@@ -349,32 +250,18 @@ theorem Interp.to_substTerm {Δ : List Term} (hΔ : ⊢ Δ)
       show Δ ⊢ e.tm ≡ e.tm : (A.subst θ).subst σ
       rw [subst_subst]
       exact (hwf.2.2.2.1.1 e he).2.1
-    have hisTypeSrc' (b) (hb : Interp Δ Γ' (A.subst θ) σ ρ b) :
-        b.HasType Δ .type ∧ b.WF Δ ((A.subst θ).subst σ) := by
-      obtain ⟨ρ_b, hb', hApb⟩ := ihA hΓ hAA hPA hΓ' Wθ Wσ hAdm hSat hb
-      obtain ⟨ρ_s, hles, hAps, hAdms⟩ := hSat hApb
-      rw [subst_subst]
-      have hb := hb'.mono_val hΔ hles
-      exact ⟨hAty.1.apply hAdms hb, hAty.2 hAdms hb⟩
-    have hisTypeSrc := fun b hb => (hisTypeSrc' b hb).1
-    have hAdmE : ∀ e ∈ g, Adm Δ (A.subst θ :: Γ') (σ.cons e.tm) (ρ.push e.inp.T) :=
-      fun e he => Adm.cons hAdm (hcons e he) hΓ' hAint ⟨hNV e he, (hisTypeSrc' _ hAint).2⟩
-    have hSatE (e) (he : e ∈ g) : Subst.Saturates Δ (A :: Γ) (A.subst θ :: Γ')
-        θ.lift (σ.cons e.tm) (ρ.push e.inp.T) := by
-      obtain ⟨ρ_d, hd', hApd⟩ := ihA hΓ hAA hPA hΓ' Wθ Wσ hAdm hSat hAint
-      refine .lift hΔ hΓ hΓ' Wθ Wσ hAdm.wf (hcons e he) ?_ hA hAty ?_ hSat
-      · exact TShape.WF.T.2 (hwf.2.2.2.1.1 e he).2.2.1
-      exact ⟨ρ_d, _, hApd, hd', hNV e he⟩
-    obtain ⟨ρ₁, hA', hAp₁⟩ := ihA hΓ hAA hPA hΓ' Wθ Wσ hAdm hSat hAint
+    have hAdmE e (he : e ∈ g) : Adm Δ (A.subst θ :: Γ') (σ.cons e.tm) (ρ.push e.inp.T) :=
+      Adm.cons hAdm (hcons e he) hΓ' hAint ⟨hNV e he, subst_subst ▸ hwf.2.2.1⟩
+    obtain ⟨ρ₁, hA', hAp₁⟩ := ihA hΓ hAA hΓ' Wθ hθ Wσ hAdm hAint
     obtain ⟨ρ₂, hAp₂, hbody'⟩ :=
-      body_merge (Γ₀ := Γ) (A₀ := A) (b := B) hΔ hΓ' Wθ (.skip .refl) Wσ hAdm.wf
+      body_merge (Γ₀ := Γ) (A₀ := A) (b := B) hΔ hΓ' Wθ hθ (.skip .refl) hAdm
         (l := g) (tm := fun e => e.tm) (inp := fun e => e.inp.T)
         (out := fun e => e.out.T) hcons
         (fun {e} he {m₂} hb₂ =>
-          ihB ⟨hΓ, _, hA⟩ hAB hPB ⟨hΓ', _, hAθ⟩ (Wθ.lift hA hAθ) (hcons e he)
-            (hAdmE e he) (hSatE e he) hb₂)
+          ihB ⟨hΓ, _, hA⟩ hAB ⟨hΓ', _, hAθ⟩ (Wθ.lift hA hAθ) (hθ.lift hΓ' Wθ) (hcons e he)
+            (hAdmE e he) hb₂)
         hbody
-    obtain ⟨hAj, hl₁, hl₂⟩ := Valuation.Approx.join hΔ Wσ hAdm.wf hΓ' Wθ hAp₁ hAp₂
+    obtain ⟨hAj, hl₁, hl₂⟩ := Valuation.Approx.join hAdm hθ hAp₁ hAp₂
     refine ⟨_, .sigma (mono_val hΔ hl₁ hA') hdty hwf hNV (fun e he => ?_) hle ⟨u, hA⟩ ⟨v, hB⟩, hAj⟩
     refine mono_val hΔ (fun {_ _} hlk => ?_) (hbody' e he)
     cases hlk with
@@ -384,7 +271,6 @@ theorem Interp.to_substTerm {Δ : List Term} (hΔ : ⊢ Δ)
     obtain ⟨⟨u, hA⟩, ⟨_, hAB⟩, hat, _, hAb⟩ := hAnn.pair_regular (.inl rfl)
     have hAA := hA
     have hAa := hat
-    obtain ⟨hAty, hPA, hPB, hPa, hPb⟩ := hPin
     have hAθ : Γ' ⊢ A.subst θ ≡ A.subst θ : .sort u := hA.subst hΓ' Wθ
     cases H with
     | bot => exact ⟨.nil, .bot, .nil⟩
@@ -395,33 +281,20 @@ theorem Interp.to_substTerm {Δ : List Term} (hΔ : ⊢ Δ)
       exact hat.subst hΔ (Wσ.comp hΔ Wθ)
     have hcons : Ctx.SubstEq Δ (σ.cons ((a.subst θ).subst σ))
         (σ.cons ((a.subst θ).subst σ)) (A.subst θ :: Γ') := .cons Wσ hAθ htm
-    have hisTypeSrc' (b) (hb : Interp Δ Γ' (A.subst θ) σ ρ b) :
-        b.HasType Δ .type ∧ b.WF Δ ((A.subst θ).subst σ) := by
-      obtain ⟨ρ_b, hb', hApb⟩ := ihA hΓ hAA hPA hΓ' Wθ Wσ hAdm hSat hb
-      obtain ⟨ρ_s, hles, hAps, hAdms⟩ := hSat hApb
-      rw [subst_subst]
-      have hb := hb'.mono_val hΔ hles
-      exact ⟨hAty.1.apply hAdms hb, hAty.2 hAdms hb⟩
-    have hisTypeSrc := fun b hb => (hisTypeSrc' b hb).1
     have hAdmE : Adm Δ (A.subst θ :: Γ') (σ.cons ((a.subst θ).subst σ)) (ρ.push x.T) :=
       hAdm.cons hcons hΓ' hAint hslot
-    have hSatE : Subst.Saturates Δ (A :: Γ) (A.subst θ :: Γ') θ.lift
-        (σ.cons ((a.subst θ).subst σ)) (ρ.push x.T) := by
-      obtain ⟨ρ_d, hd', hApd⟩ := ihA hΓ hAA hPA hΓ' Wθ Wσ hAdm hSat hAint
-      refine .lift hΔ hΓ hΓ' Wθ Wσ hAdm.wf hcons ?_ hA hAty ⟨ρ_d, _, hApd, hd', hslot.1⟩ hSat
-      exact TShape.WF.T.2 hwf.2.2.2.1
-    obtain ⟨ρ₁, hA', hAp₁⟩ := ihA hΓ hAA hPA hΓ' Wθ Wσ hAdm hSat hAint
-    obtain ⟨ρ₂, ha', hAp₂⟩ := iha hΓ hAa hPa hΓ' Wθ Wσ hAdm hSat hainp
-    obtain ⟨ρ₃, hb', hAp₃⟩ := ihb hΓ hAb hPb hΓ' Wθ Wσ hAdm hSat hbout
+    obtain ⟨ρ₁, hA', hAp₁⟩ := ihA hΓ hAA hΓ' Wθ hθ Wσ hAdm hAint
+    obtain ⟨ρ₂, ha', hAp₂⟩ := iha hΓ hAa hΓ' Wθ hθ Wσ hAdm hainp
+    obtain ⟨ρ₃, hb', hAp₃⟩ := ihb hΓ hAb hΓ' Wθ hθ Wσ hAdm hbout
     obtain ⟨ρ₄, hAp₄, hcode'⟩ :=
-      body_merge (Γ₀ := Γ) (A₀ := A) (b := B) hΔ hΓ' Wθ (.skip .refl) Wσ hAdm.wf
+      body_merge (Γ₀ := Γ) (A₀ := A) (b := B) hΔ hΓ' Wθ hθ (.skip .refl) hAdm
         (l := [()]) (tm := fun _ => (a.subst θ).subst σ) (inp := fun _ => x.T)
         (out := fun _ => c) (fun _ _ => hcons)
-        (fun _ _ => ihB ⟨hΓ, _, hA⟩ hAB hPB ⟨hΓ', _, hAθ⟩ (Wθ.lift hA hAθ) hcons hAdmE hSatE)
+        (fun _ _ => ihB ⟨hΓ, _, hA⟩ hAB ⟨hΓ', _, hAθ⟩ (Wθ.lift hA hAθ) (hθ.lift hΓ' Wθ) hcons hAdmE)
         fun _ _ => hcode
-    obtain ⟨hAj₁, hl₁, hl₂⟩ := Valuation.Approx.join hΔ Wσ hAdm.wf hΓ' Wθ hAp₁ hAp₂
-    obtain ⟨hAj₂, hl₃, hl₄⟩ := Valuation.Approx.join hΔ Wσ hAdm.wf hΓ' Wθ hAp₃ hAp₄
-    obtain ⟨hAj, hl₅, hl₆⟩ := Valuation.Approx.join hΔ Wσ hAdm.wf hΓ' Wθ hAj₁ hAj₂
+    obtain ⟨hAj₁, hl₁, hl₂⟩ := Valuation.Approx.join hAdm hθ hAp₁ hAp₂
+    obtain ⟨hAj₂, hl₃, hl₄⟩ := Valuation.Approx.join hAdm hθ hAp₃ hAp₄
+    obtain ⟨hAj, hl₅, hl₆⟩ := Valuation.Approx.join hAdm hθ hAj₁ hAj₂
     refine ⟨_, .pair ?_ ?_ ?_ hdty ?_ hwf ?_ hcty hle ⟨u, hA⟩ hat, hAj⟩
     · exact mono_val hΔ (fun {_ _} hlk => (hl₂ hlk).trans hΔ (hl₅ hlk)) ha'
     · exact mono_val hΔ (fun {_ _} hlk => (hl₃ hlk).trans hΔ (hl₆ hlk)) hb'
@@ -436,62 +309,44 @@ theorem Interp.to_substTerm {Δ : List Term} (hΔ : ⊢ Δ)
   | natCase C M a b ihC ihM iha ihb =>
     obtain ⟨hMt, ⟨_, hAa⟩, _, hAb⟩ := hAnn.natCase_regular (.inl rfl)
     have hAM := hMt
-    obtain ⟨hMty, hPM, hPa, hPb⟩ := hPin
     have hΓN : ⊢ (.nat :: Γ) := ⟨hΓ, _, .nat⟩
     have hΓN' : ⊢ (.nat :: Γ') := ⟨hΓ', _, .nat⟩
     cases H with
     | bot => exact ⟨.nil, .bot, .nil⟩
     | natCase_zero hM hz ha =>
       rw [subst_subst] at hz
-      obtain ⟨ρ₁, hM', hAp₁⟩ := ihM hΓ hAM hPM hΓ' Wθ Wσ hAdm hSat hM
-      obtain ⟨ρ₂, ha', hAp₂⟩ := iha hΓ hAa hPa hΓ' Wθ Wσ hAdm hSat ha
-      obtain ⟨hAj, hl₁, hl₂⟩ := hAp₁.join hΔ Wσ hAdm.wf hΓ' Wθ hAp₂
+      obtain ⟨ρ₁, hM', hAp₁⟩ := ihM hΓ hAM hΓ' Wθ hθ Wσ hAdm hM
+      obtain ⟨ρ₂, ha', hAp₂⟩ := iha hΓ hAa hΓ' Wθ hθ Wσ hAdm ha
+      obtain ⟨hAj, hl₁, hl₂⟩ := hAp₁.join hAdm hθ hAp₂
       exact ⟨_, .natCase_zero (hM'.mono_val hΔ hl₁) hz (ha'.mono_val hΔ hl₂) hMt, hAj⟩
-    | @natCase_succ _ _ _ _ _ _ _ _ n v t hM heq hbody
+    | @natCase_succ _ _ _ _ _ _ _ _ n v t hM heq hsl hbody
     rw [subst_subst] at heq
     have hcons : Ctx.SubstEq Δ (σ.cons t) (σ.cons t) (.nat :: Γ') :=
       .cons Wσ .nat (heq.succ_regular (.inr rfl))
-    -- the slot is the scrutinee's predecessor, hence a numeral: read the
-    -- scrutinee's own typing on the `Γ` side, where it is provable
-    obtain ⟨ρ_M, hM₀, hApM⟩ := ihM hΓ hAM hPM hΓ' Wθ Wσ hAdm hSat hM
-    obtain ⟨ρ_s, hles, hAps, hAdms⟩ := hSat hApM
-    have hvnat : v.T.HasType Δ .nat := by
-      obtain ⟨c, hc, hty⟩ := hMty hAdms (hM₀.mono_val hΔ hles)
-      exact (hty.isNumeral hΔ hc.le_nat).pred.hasType
-    have hisTypeNat : ∀ b, Interp Δ Γ' .nat σ ρ b → b.HasType Δ .type :=
-      fun _ hb => TShape.HasType.mono_l hΔ .nat hb.le_nat
-    have hAdmE : Adm Δ (.nat :: Γ') (σ.cons t) (ρ.push v.T) := by
-      refine hAdm.cons hcons hΓ' .nat' ⟨.base id hvnat ?_, .refl .nat⟩
-      exact Shape.WF.numeral_mem (hvnat.isNumeral hΔ (.refl (a := .nat) trivial)) hvnat.wf.1
-    have hSatE : Subst.Saturates Δ (.nat :: Γ) (.nat :: Γ')
-        θ.lift (σ.cons t) (ρ.push v.T) := by
-      refine .lift (A := .nat) hΔ hΓ hΓ' Wθ Wσ hAdm.wf (by simpa using hcons)
-        (TShape.WF.T.2 hM₀.wf) .nat .nat ⟨ρ_s, .nat, hAps, .nat', .base id hvnat ?_⟩ hSat
-      exact Shape.WF.numeral_mem (hvnat.isNumeral hΔ (.refl (a := .nat) trivial)) hvnat.wf.1
-    obtain ⟨ρ₁, hM', hAp₁⟩ := ihM hΓ hAM hPM hΓ' Wθ Wσ hAdm hSat hM
+    have hAdmE : Adm Δ (.nat :: Γ') (σ.cons t) (ρ.push v.T) := hAdm.cons hcons hΓ' .nat' hsl
+    obtain ⟨ρ₁, hM', hAp₁⟩ := ihM hΓ hAM hΓ' Wθ hθ Wσ hAdm hM
     obtain ⟨ρ₂, hAp₂, hbody'⟩ :=
       body_merge (Γ₀ := Γ) (A₀ := Term.nat) (b := b) (Γ'' := Term.nat :: Γ')
-        hΔ hΓ' Wθ (by simpa using Ctx.Lift'.skip (A := Term.nat) (.refl (Γ := Γ'))) Wσ hAdm.wf
+        hΔ hΓ' Wθ hθ (by simpa using Ctx.Lift'.skip (A := Term.nat) (.refl (Γ := Γ'))) hAdm
         (l := [()]) (tm := fun _ => t) (inp := fun _ => v.T) (out := fun _ => m)
         (fun _ _ => hcons)
-        (fun _ _ => ihb hΓN hAb hPb hΓN' (by simpa using Wθ.lift .nat .nat) hcons hAdmE hSatE)
+        (fun _ _ => ihb hΓN hAb hΓN' (by simpa using Wθ.lift .nat .nat)
+          (hθ.lift (A := .nat) hΓ' Wθ) hcons hAdmE)
         fun _ _ => hbody
-    obtain ⟨hAj, hl₁, hl₂⟩ := Valuation.Approx.join hΔ Wσ hAdm.wf hΓ' Wθ hAp₁ hAp₂
-    refine ⟨_, .natCase_succ (mono_val hΔ hl₁ hM') heq ?_ hMt, hAj⟩
+    obtain ⟨hAj, hl₁, hl₂⟩ := Valuation.Approx.join hAdm hθ hAp₁ hAp₂
+    refine ⟨_, .natCase_succ (mono_val hΔ hl₁ hM') heq hsl ?_ hMt, hAj⟩
     refine mono_val hΔ (fun {_ _} hlk => ?_) (hbody' () (by simp))
     cases hlk with
-    | zero => exact TShape.LE.refl (TShape.WF.T.2 hM₀.wf)
+    | zero => exact TShape.LE.refl hsl.1.wf.forget
     | succ hlk => exact hl₂ hlk
   | Y A b ihA ihb =>
     obtain ⟨⟨u, hA⟩, hYt, _, hAb⟩ := hAnn.Y_regular (.inl rfl)
     have hAA := hA
-    obtain ⟨hAty, hPA, hPb⟩ := hPin
     -- the tower is not structural in the term, so this case runs on the
     -- derivation, each level's self-premise being the level below
     have key {Γ₂ : List Term} {t' σ₂ ρ₂ m} (H : Interp Δ Γ₂ t' σ₂ ρ₂ m)
         (ht' : t' = (Term.Y A b).subst θ) (hΓ₂ : ⊢ Γ₂) (Wθ₂ : Ctx.SubstEq Γ₂ θ θ Γ)
-        (Wσ₂ : Ctx.SubstEq Δ σ₂ σ₂ Γ₂) (hAdm₂ : Adm Δ Γ₂ σ₂ ρ₂)
-        (hSat₂ : θ.Saturates Δ Γ Γ₂ σ₂ ρ₂) :
+        (hθ₂ : θ.Dir Γ₂ Γ) (Wσ₂ : Ctx.SubstEq Δ σ₂ σ₂ Γ₂) (hAdm₂ : Adm Δ Γ₂ σ₂ ρ₂) :
         ∃ ρ', Interp Δ Γ (.Y A b) (θ.comp σ₂) ρ' m ∧
           ρ₂.Approx Δ Γ₂ Γ θ σ₂ ρ' := by
       induction H with
@@ -505,32 +360,21 @@ theorem Interp.to_substTerm {Δ : List Term} (hΔ : ⊢ Δ)
         .cons Wσ₂ hAθ ((hYt.subst hΓ₂ Wθ₂).subst hΔ Wσ₂)
       -- the slot's own hereditary typing is a premise of the clause, so
       -- the extended stage needs only the annotation moved to `Γ`
-      obtain ⟨ρ₁, hx', hAp₁⟩ := ihx rfl hΓ₂ Wθ₂ Wσ₂ hAdm₂ hSat₂
-      obtain ⟨ρ_d, hd', hApd⟩ := ihA hΓ hAA hPA hΓ₂ Wθ₂ Wσ₂ hAdm₂ hSat₂ hAd
-      have hisTypeSrc' (c) (hc : Interp Δ Γ₂ (A.subst θ) σ₂ ρ₂ c) :
-          c.HasType Δ .type ∧ c.WF Δ ((A.subst θ).subst σ₂) := by
-        obtain ⟨ρ_c, hc', hApc⟩ := ihA hΓ hAA hPA hΓ₂ Wθ₂ Wσ₂ hAdm₂ hSat₂ hc
-        obtain ⟨ρ_t, hlet, hApt, hAdmt⟩ := hSat₂ hApc
-        rw [subst_subst]
-        have hc := hc'.mono_val hΔ hlet
-        exact ⟨hAty.1.apply hAdmt hc, hAty.2 hAdmt hc⟩
-      have hisTypeSrc := fun c hc => (hisTypeSrc' c hc).1
+      obtain ⟨ρ₁, hx', hAp₁⟩ := ihx rfl hΓ₂ Wθ₂ hθ₂ Wσ₂ hAdm₂
+      obtain ⟨ρ_d, hd', hApd⟩ := ihA hΓ hAA hΓ₂ Wθ₂ hθ₂ Wσ₂ hAdm₂ hAd
       have hAdmE : Adm Δ (A.subst θ :: Γ₂)
           (σ₂.cons (((Term.Y A b).subst θ).subst σ₂)) (ρ₂.push x) :=
         hAdm₂.cons hcons hΓ₂ hAd hslot
-      have hSatE : θ.lift.Saturates Δ (A :: Γ) (A.subst θ :: Γ₂)
-          (σ₂.cons (((Term.Y A b).subst θ).subst σ₂)) (ρ₂.push x) := by
-        refine .lift hΔ hΓ hΓ₂ Wθ₂ Wσ₂ hAdm₂.wf hcons hslot.1.wf.forget hA hAty ?_ hSat₂
-        exact ⟨ρ_d, d, hApd, hd', hslot.1⟩
       obtain ⟨ρ₂, hAp₂, hbody'⟩ :=
-        body_merge (Γ₀ := Γ) (A₀ := A) (b := b) hΔ hΓ₂ Wθ₂ (.skip .refl) Wσ₂ hAdm₂.wf
+        body_merge (Γ₀ := Γ) (A₀ := A) (b := b) hΔ hΓ₂ Wθ₂ hθ₂ (.skip .refl) hAdm₂
           (l := [()]) (tm := fun _ => ((Term.Y A b).subst θ).subst σ₂)
           (inp := fun _ => x) (out := fun _ => m)
           (fun _ _ => hcons)
-          (fun _ _ => ihb ⟨hΓ, _, hA⟩ hAb hPb ⟨hΓ₂, _, hAθ⟩ (Wθ₂.lift hA hAθ) hcons hAdmE hSatE)
+          (fun _ _ => ihb ⟨hΓ, _, hA⟩ hAb ⟨hΓ₂, _, hAθ⟩
+            (Wθ₂.lift hA hAθ) (hθ₂.lift hΓ₂ Wθ₂) hcons hAdmE)
           fun _ _ => hbody
-      obtain ⟨hAj₀, hl₁, hl₂⟩ := Valuation.Approx.join hΔ Wσ₂ hAdm₂.wf hΓ₂ Wθ₂ hAp₁ hAp₂
-      obtain ⟨hAj, hlj, hld⟩ := Valuation.Approx.join hΔ Wσ₂ hAdm₂.wf hΓ₂ Wθ₂ hAj₀ hApd
+      obtain ⟨hAj₀, hl₁, hl₂⟩ := Valuation.Approx.join hAdm₂ hθ₂ hAp₁ hAp₂
+      obtain ⟨hAj, hlj, hld⟩ := Valuation.Approx.join hAdm₂ hθ₂ hAj₀ hApd
       refine ⟨_, .Y (x := x) ?_ (mono_val hΔ hld hd') hdty ?_ ?_ ⟨u, hA⟩ hYt, hAj⟩
       · exact mono_val hΔ (fun {_ _} hlk => (hl₁ hlk).trans hΔ (hlj hlk)) hx'
       · simpa only [← subst_subst] using hslot
@@ -541,13 +385,12 @@ theorem Interp.to_substTerm {Δ : List Term} (hΔ : ⊢ Δ)
       cases hlk with
       | zero => exact TShape.LE.refl (Shape.WF.forget hslot.1.wf)
       | succ hlk => exact (hl₂ hlk).trans hΔ (hlj hlk)
-    exact key H rfl hΓ' Wθ Wσ hAdm hSat
+    exact key H rfl hΓ' Wθ hθ Wσ hAdm
   | tr r A a b C X Hp ihA iha ihb ihC ihX ihH
   obtain ⟨⟨u, hA⟩, hat, hbt, hht, ⟨_, _, _, hAX, _, _⟩, _, hAC⟩ := hAnn.tr_regular (.inl rfl)
   have hAA := hA
   have hAa := hat
   have hAb := hbt
-  obtain ⟨hAty, hPA, hPa, hPb, hPC, hPX⟩ := hPin
   have hAθ : Γ' ⊢ A.subst θ ≡ A.subst θ : .sort u := hA.subst hΓ' Wθ
   have hbθ : Δ ⊢ (b.subst θ).subst σ ≡ (b.subst θ).subst σ : (A.subst θ).subst σ :=
     (hbt.subst hΓ' Wθ).subst hΔ Wσ
@@ -558,35 +401,23 @@ theorem Interp.to_substTerm {Δ : List Term} (hΔ : ⊢ Δ)
   | @tr _ _ _ _ v vA m' cb _ _ _ _ _ _ _ hle hX ha hb hAint hslotv hC hcb hslotc hH heq
   have hm' := hslotc.1.forget
   simp only [subst_subst] at heq
-  obtain ⟨ρ₁, hX', hAp₁⟩ := ihX hΓ hAX hPX hΓ' Wθ Wσ hAdm hSat hX
-  obtain ⟨ρ₂, ha', hAp₂⟩ := iha hΓ hAa hPa hΓ' Wθ Wσ hAdm hSat ha
-  obtain ⟨ρ₃, hb', hAp₃⟩ := ihb hΓ hAb hPb hΓ' Wθ Wσ hAdm hSat hb
-  obtain ⟨ρ₄, hA', hAp₄⟩ := ihA hΓ hAA hPA hΓ' Wθ Wσ hAdm hSat hAint
-  have hisTypeSrc' (c) (hc : Interp Δ Γ' (A.subst θ) σ ρ c) :
-      c.HasType Δ .type ∧ c.WF Δ ((A.subst θ).subst σ) := by
-    obtain ⟨ρ_c, hc', hApc⟩ := ihA hΓ hAA hPA hΓ' Wθ Wσ hAdm hSat hc
-    obtain ⟨ρ_t, hlet, hApt, hAdmt⟩ := hSat hApc
-    rw [subst_subst]
-    have hc := hc'.mono_val hΔ hlet
-    exact ⟨hAty.1.apply hAdmt hc, hAty.2 hAdmt hc⟩
-  have hisTypeSrc := fun c hc => (hisTypeSrc' c hc).1
+  obtain ⟨ρ₁, hX', hAp₁⟩ := ihX hΓ hAX hΓ' Wθ hθ Wσ hAdm hX
+  obtain ⟨ρ₂, ha', hAp₂⟩ := iha hΓ hAa hΓ' Wθ hθ Wσ hAdm ha
+  obtain ⟨ρ₃, hb', hAp₃⟩ := ihb hΓ hAb hΓ' Wθ hθ Wσ hAdm hb
+  obtain ⟨ρ₄, hA', hAp₄⟩ := ihA hΓ hAA hΓ' Wθ hθ Wσ hAdm hAint
   have hAdmE : Adm Δ (A.subst θ :: Γ') (σ.cons ((b.subst θ).subst σ)) (ρ.push v) :=
     hAdm.cons hcons hΓ' hAint hslotv
-  have hSatE : θ.lift.Saturates Δ (A :: Γ) (A.subst θ :: Γ')
-      (σ.cons ((b.subst θ).subst σ)) (ρ.push v) := by
-    refine .lift hΔ hΓ hΓ' Wθ Wσ hAdm.wf hcons hslotv.1.wf.forget hA hAty ?_ hSat
-    exact ⟨ρ₄, _, hAp₄, hA', hslotv.1⟩
   obtain ⟨ρ₅, hAp₅, hC'⟩ :=
-    body_merge (Γ₀ := Γ) (A₀ := A) (b := C) hΔ hΓ' Wθ (.skip .refl) Wσ hAdm.wf
+    body_merge (Γ₀ := Γ) (A₀ := A) (b := C) hΔ hΓ' Wθ hθ (.skip .refl) hAdm
       (l := [()]) (tm := fun _ => (b.subst θ).subst σ) (inp := fun _ => v)
       (out := fun _ => cb)
       (fun _ _ => hcons)
-      (fun _ _ => ihC ⟨hΓ, _, hA⟩ hAC hPC ⟨hΓ', _, hAθ⟩ (Wθ.lift hA hAθ) hcons hAdmE hSatE)
+      (fun _ _ => ihC ⟨hΓ, _, hA⟩ hAC ⟨hΓ', _, hAθ⟩ (Wθ.lift hA hAθ) (hθ.lift hΓ' Wθ) hcons hAdmE)
       fun _ _ => hC
-  obtain ⟨hAj₁, hl₁, hl₂⟩ := Valuation.Approx.join hΔ Wσ hAdm.wf hΓ' Wθ hAp₁ hAp₂
-  obtain ⟨hAj₂, hl₃, hl₄⟩ := Valuation.Approx.join hΔ Wσ hAdm.wf hΓ' Wθ hAp₃ hAp₄
-  obtain ⟨hAj₄, hl₇, hl₈⟩ := Valuation.Approx.join hΔ Wσ hAdm.wf hΓ' Wθ hAj₁ hAj₂
-  obtain ⟨hAj, hl₉, hl₁₀⟩ := Valuation.Approx.join hΔ Wσ hAdm.wf hΓ' Wθ hAj₄ hAp₅
+  obtain ⟨hAj₁, hl₁, hl₂⟩ := Valuation.Approx.join hAdm hθ hAp₁ hAp₂
+  obtain ⟨hAj₂, hl₃, hl₄⟩ := Valuation.Approx.join hAdm hθ hAp₃ hAp₄
+  obtain ⟨hAj₄, hl₇, hl₈⟩ := Valuation.Approx.join hAdm hθ hAj₁ hAj₂
+  obtain ⟨hAj, hl₉, hl₁₀⟩ := Valuation.Approx.join hAdm hθ hAj₄ hAp₅
   have hCb := hC' () (by simp)
   rw [show (b.subst θ).subst σ = b.subst (θ.comp σ) from subst_subst] at hCb
   refine ⟨_, ?_, hAj⟩
@@ -608,8 +439,8 @@ theorem Interp.to_substTerm {Δ : List Term} (hΔ : ⊢ Δ)
 -- `A` ill-typed in `Γ` but `A[σ]` typed in `Δ`; the `forallE` rule holds
 -- with label `A[σ]`, and nothing relates `A[σ']` to it, because no rule
 -- types a label in `Γ` -- `hlab` types it in `Δ`.  So the statement has to
--- be indexed by a typing derivation of `t`, and it is `IsDefEq.stage`
--- (`Directed.lean`).
+-- be indexed by a typing derivation of `t`, and it is `StageInv`, the
+-- diagonal of `Sound.eq` in the term (`SoundEq.stage`).
 
 /-- The stage an instantiation is read at: `(one a).comp σ` is `σ`
 extended by `a[σ]`. -/
@@ -624,14 +455,21 @@ substitution into it, and an admissible valuation.  His stage is only the
 substitution, because his contexts are well formed by construction and his
 substitutions are morphisms; ours has to carry both facts explicitly,
 which is the "no quotient, preservation lemmas instead" policy applied to
-the presheaf structure. -/
+the stage. -/
 
 /-- The two terms have the same approximants at every stage: `popl27`'s
-`SoundEq`, his `HasEquality`, and the semantic content of a definitional
+`SoundEqAt`, his `HasEquality`, and the semantic content of a definitional
 equality. -/
-def SoundEq (Γ : List Term) (t t' : Term) : Prop :=
+def SoundEqAt (Γ : List Term) (t t' : Term) : Prop :=
   ∀ {{Δ σ ρ}}, Adm Δ Γ σ ρ →
     ∀ {m}, Interp Δ Γ t σ ρ m ↔ Interp Δ Γ t' σ ρ m
+
+/-- **Agreement**: the two terms have the same approximants across two
+definitionally equal admissible stages, his `Agrees`.  At `σ₂ = σ` it is
+`SoundEqAt`; with `t' = t` it is stage invariance (`SoundEq.stage`). -/
+def SoundEq (Γ : List Term) (t t' : Term) : Prop :=
+  ∀ {{Δ σ σ₂ ρ}}, Adm Δ Γ σ ρ → Adm Δ Γ σ₂ ρ → Ctx.SubstEq Δ σ σ₂ Γ →
+    ∀ {m}, Interp Δ Γ t σ ρ m ↔ Interp Δ Γ t' σ₂ ρ m
 
 /-- **Semantic typing, in its saturating form**: every approximant of `t`
 is below an approximant that is *hereditarily* typed at an approximant of
@@ -688,11 +526,6 @@ theorem CodeAt.of_nat {Γ : List Term} {t : Term} (h : TypedAt Γ t .nat) : Code
   obtain ⟨c, hc, hty⟩ := h hAdm hm
   exact Shape.WF.numeral_mem (hty.isNumeral hΔ hc.le_nat) hty.wf.1
 
-/-- `nat`'s approximants are `⊥` or `nat`. -/
-theorem SoundTy.nat {Γ : List Term} {t : Term} (h : TypedAt Γ t .nat) :
-    SoundTy Γ t .nat :=
-  .of_typedAt (fun ha => TShape.not_binder_of_le ha.le_nat id) h (.of_nat h) .nat
-
 /-- At a sort the code only filters. -/
 theorem SoundTy.of_sort {Γ : List Term} {t : Term} {r : Bool} (h : TypedAt Γ t (.sort r))
     (hct : CodeAt Γ t) : SoundTy Γ t (.sort r) :=
@@ -709,7 +542,7 @@ theorem SoundTy.codeAt {Γ : List Term} {T : Term} {u : Bool} (h : SoundTy Γ T 
 the same set of approximants; the slot carries its own code, so moving
 the name along the equation takes nothing extra (`Slot.defeq`). -/
 theorem SoundTy.of_eq {Γ : List Term} {t t' A : Term} (hs : Γ ⊢ t ≡ t' : A)
-    (he : SoundEq Γ t t') (h : SoundTy Γ t A) : SoundTy Γ t' A := by
+    (he : SoundEqAt Γ t t') (h : SoundTy Γ t A) : SoundTy Γ t' A := by
   intro Δ σ ρ hAdm m hm
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -718,7 +551,7 @@ theorem SoundTy.of_eq {Γ : List Term} {t t' A : Term} (hs : Γ ⊢ t ≡ t' : A
 
 /-- And along an equality of *types*, which is what `defeqDF` moves. -/
 theorem SoundTy.of_tyEq {Γ : List Term} {t A B : Term} {u : Bool} (hs : Γ ⊢ A ≡ B : .sort u)
-    (hAB : SoundEq Γ A B) (h : SoundTy Γ t A) : SoundTy Γ t B := by
+    (hAB : SoundEqAt Γ A B) (h : SoundTy Γ t A) : SoundTy Γ t B := by
   intro Δ σ ρ hAdm m hm
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -733,21 +566,39 @@ theorem SoundTy.bvar {Γ : List Term} {i : Nat} {A : Term} (hl : Lookup Γ i A) 
   obtain ⟨a, ha, hn, hac⟩ := hAdm.lookupCanon hl
   exact ⟨ρ i, a, .bvar hl (.refl (hAdm.wf hl)), hm.le_bvar, ha, hn, hac⟩
 
-theorem SoundEq.refl {Γ : List Term} {t : Term} : SoundEq Γ t t :=
-  fun _ _ _ _ _ => .rfl
+theorem SoundEq.diag {Γ : List Term} {t t' : Term} (h : SoundEq Γ t t') : SoundEqAt Γ t t' :=
+  fun _ _ _ hA => h hA hA hA.stage
+
+theorem SoundEq.stage {Γ : List Term} {t t' : Term} (h : SoundEq Γ t t') : StageInv Γ t :=
+  fun _ _ _ _ hA hA₂ W _ hm => (h.diag hA₂).2 ((h hA hA₂ W).1 hm)
+
+/-- Agreement from its diagonal and the left side's stage invariance. -/
+theorem SoundEq.of_diag {Γ : List Term} {t t' : Term} (h : SoundEqAt Γ t t')
+    (hs : StageInv Γ t) : SoundEq Γ t t' := fun _ _ _ _ hA hA₂ W _ =>
+  ⟨fun hm => (h hA₂).1 (hs hA hA₂ W hm), fun hm => hs hA₂ hA (W.symm hA.ctx) ((h hA₂).2 hm)⟩
+
+theorem SoundEq.refl {Γ : List Term} {t : Term} (hs : StageInv Γ t) : SoundEq Γ t t :=
+  .of_diag (fun _ _ _ _ _ => .rfl) hs
 
 theorem SoundEq.symm {Γ : List Term} {t t' : Term} (h : SoundEq Γ t t') : SoundEq Γ t' t :=
-  fun _ _ _ hA => (h hA).symm
+  fun _ _ _ _ hA hA₂ W _ => (h hA₂ hA (W.symm hA.ctx)).symm
 
 theorem SoundEq.trans {Γ : List Term} {t t' t'' : Term}
     (h : SoundEq Γ t t') (h' : SoundEq Γ t' t'') : SoundEq Γ t t'' :=
-  fun _ _ _ hA => (h hA).trans (h' hA)
+  fun _ _ _ _ hA hA₂ W _ => (h hA hA hA.stage).trans (h' hA hA₂ W)
 
--- There is no `Adm.subst`.  Moving a judgment to a later stage is only
--- ever needed inside directedness, whose hypothesis is `Valuation.WF`, and
--- that moves by `TShape.WF.subst` slotwise (`Valuation.WF.subst`).
--- intgrah needs `SourceAdmissible.pullback` because its admissibility
--- carries the decoder fixed-point condition on every slot.
+/-- Directedness moves across `SoundEqAt`: the two terms have the same
+approximants at every admissible stage, so the bound one of them gives is
+the other's.  This is why `Sound` has no `dir'`. -/
+theorem DirAt.of_eq {Γ : List Term} {t t' : Term} (hD : DirAt Γ t)
+    (he : SoundEqAt Γ t t') : DirAt Γ t' := fun _ _ _ hAdm _ _ h₁ h₂ =>
+  have ⟨s, hws, hs, hl₁, hl₂⟩ := hD hAdm ((he hAdm).2 h₁) ((he hAdm).2 h₂)
+  ⟨s, hws, (he hAdm).1 hs, hl₁, hl₂⟩
+
+-- There is no `Adm.subst`: a judgment is never moved to another context.
+-- intgrah needs `SourceAdmissible.pullback` because his model is a
+-- presheaf and its admissibility carries the decoder fixed-point condition
+-- on every slot.
 
 /-! ## Terms with no rule but `bot`
 
@@ -760,7 +611,7 @@ theorem sound_of_bot {Γ : List Term} {t t' A : Term}
     (h : ∀ {Δ Γ' σ ρ m}, Interp Δ Γ' t σ ρ m → m.2 = .bot)
     (h' : ∀ {Δ Γ' σ ρ m}, Interp Δ Γ' t' σ ρ m → m.2 = .bot) :
     SoundEq Γ t t' ∧ TypedAt Γ t A :=
-  ⟨fun _ _ _ _ _ => ⟨fun hm => .of_bot (h hm), fun hm => .of_bot (h' hm)⟩,
+  ⟨fun _ _ _ _ _ _ _ _ => ⟨fun hm => .of_bot (h hm), fun hm => .of_bot (h' hm)⟩,
     fun _ _ _ _ _ hm => ⟨.bot, .of_bot rfl, .bot_bot (h hm)⟩⟩
 
 /-! ## Proof irrelevance
@@ -816,7 +667,7 @@ theorem sound_of_bot_at {Γ : List Term} {t t' A : Term}
     (h' : ∀ {Δ : List Term} {σ ρ}, Adm Δ Γ σ ρ →
       ∀ {m}, Interp Δ Γ t' σ ρ m → m.2 = .bot) :
     SoundEq Γ t t' ∧ TypedAt Γ t A :=
-  ⟨fun _ _ _ hA _ => ⟨fun hm => .of_bot (h hA hm), fun hm => .of_bot (h' hA hm)⟩, hty⟩
+  ⟨fun _ _ _ _ hA hA₂ _ _ => ⟨fun hm => .of_bot (h hA hm), fun hm => .of_bot (h' hA₂ hm)⟩, hty⟩
 
 /-- When every approximant is `⊥` there is nothing to saturate: `⊥` is
 hereditarily typed at `⊥`, which approximates every type. -/
@@ -841,9 +692,8 @@ approximant is needed — `mono_l` brings the canonical typing down to it. -/
 theorem sound_atom {Γ : List Term} {t A : Term} {s a : TShape}
     (hle : ∀ {Δ Γ' σ ρ m}, Interp Δ Γ' t σ ρ m → m.LE Δ s)
     (ha : ∀ {Δ Γ' σ ρ}, Interp Δ Γ' A σ ρ a)
-    (hsa : ∀ {Δ : List Term}, s.HasType Δ a) :
-    SoundEq Γ t t ∧ TypedAt Γ t A :=
-  ⟨fun _ _ _ _ _ => .rfl, fun _ _ _ hAdm _ hm => ⟨a, ha, hsa.mono_l hAdm.ctx (hle hm)⟩⟩
+    (hsa : ∀ {Δ : List Term}, s.HasType Δ a) : TypedAt Γ t A :=
+  fun _ _ _ hAdm _ hm => ⟨a, ha, hsa.mono_l hAdm.ctx (hle hm)⟩
 
 /-- `SoundTy` at a sort, as a typing of the approximant *itself*.
 
@@ -866,87 +716,29 @@ theorem SoundTy.isType {Γ : List Term} {A : Term} {u : Bool} (h : SoundTy Γ A 
     {b : TShape} (hb : Interp Δ Γ A σ ρ b) : b.HasType Δ .type :=
   (h.hasType hAdm hb).cumul rfl (Bool.le_true' u)
 
-/-- `SoundTy`'s two halves as the predicates `Interp.lean` states them:
-`Term.Pinned`'s conditions are these, at the subterm they belong to. -/
+/-- `SoundTy`'s `approx` half as the predicate `Interp.lean` states. -/
 theorem SoundTy.typedAt {Γ : List Term} {t A : Term} (h : SoundTy Γ t A) :
     TypedAt Γ t A := by
   intro _ _ _ hAdm _ hm; exact h.approx hAdm hm
-
-theorem SoundTy.isTypeAt {Γ : List Term} {A : Term} {u : Bool}
-    (h : SoundTy Γ A (.sort u)) : IsTypeAt Γ A := by
-  refine ⟨?_, h.codeAt⟩
-  intro _ _ _ hAdm _ hb
-  exact ⟨.type, .sort', h.isType hAdm hb⟩
-
-/-! ### The canonical valuation at a single substitution
-
-`Interp.to_substTerm` returns *some* valuation approximating `θ`, and
-`SoundTy` is read at admissible ones — so to use a subterm's `SoundTy`
-after a substitution one needs the returned valuation to be admissible,
-which it need not be (admissibility is not upward closed, `design.md`
-§4).
-
-At a **single** substitution it is, and the valuation is canonical: the
-source valuation with the argument's approximant pushed on.  This is the
-depth-0 case of the original's `SingleSubstitution`, and it is the level
-`Interp.inst` itself works at. -/
-
-/-- The valuation `to_substTerm` returns at `Subst.one a` is below the
-canonical `ρ.push (ρ' 0)`, which approximates `one a` and is admissible.
-No join is needed and nothing grows: slot `0` is already an approximant
-of `a`, so `SoundTy a A` types it, and the type `A` lives *below* the
-substituted variable, so its own approximant does not move. -/
-theorem Valuation.Approx.canon_one {Γ Δ : List Term} {A a : Term} {u : Bool} {σ ρ ρ'}
-    (hΓ : ⊢ Γ) (hAdm : Adm Δ Γ σ ρ)
-    (hAt : Γ ⊢ A : .sort u) (hat : Γ ⊢ a : A) (hadom : SoundTy Γ a A)
-    (hρ' : ρ.Approx Δ Γ (A :: Γ) (.one a) σ ρ') :
-    ∃ x, ρ'.LE Δ (A :: Γ) (ρ.push x) ∧
-      ρ.Approx Δ Γ (A :: Γ) (.one a) σ (ρ.push x) ∧
-      Adm Δ (A :: Γ) ((Subst.one a).comp σ) (ρ.push x) := by
-  have hΔ := hAdm.ctx
-  have W := hAdm.stage
-  have hwρ : ρ.WF Δ Γ := hAdm.wf
-  -- the slot is the argument's approximant, enlarged until it is
-  -- hereditarily typed — which is all the extended stage asks of it
-  obtain ⟨x, α, hx, hlex, hα, hNV, hαc⟩ := hadom hAdm (hρ' .zero)
-  refine ⟨x, fun {_ _} hlk => ?_, fun {_ _} hlk => ?_, ?_⟩
-  · cases hlk with
-    | zero => exact hlex
-    | succ hlk => exact Interp.le_bvar (Γ := Γ) (σ := σ) (ρ := ρ) (hρ' (.succ hlk))
-  · cases hlk with
-    | zero => exact hx
-    | succ hlk => exact .bvar hlk (.refl (hwρ hlk))
-  · rw [Subst.one_comp]
-    exact hAdm.cons (.cons W hAt (hat.subst hΔ W)) hΓ hα ⟨hNV, hαc⟩
-
-/-- `canon_one` packaged as `Subst.Saturates`: a single substitution
-saturates, which is the hypothesis `Interp.to_substTerm` reads its
-clause conditions under. -/
-theorem Subst.Saturates.one {Γ Δ : List Term} {A a : Term} {u : Bool} {σ ρ}
-    (hΓ : ⊢ Γ) (hAdm : Adm Δ Γ σ ρ)
-    (hAt : Γ ⊢ A : .sort u) (hat : Γ ⊢ a : A) (hadom : SoundTy Γ a A) :
-    (Subst.one a).Saturates Δ (A :: Γ) Γ σ ρ := fun _ hρ' =>
-  let ⟨_, h⟩ := hρ'.canon_one hΓ hAdm hAt hat hadom; ⟨_, h⟩
 
 /-- The single-substitution form, which is what `beta` uses: `b[a]` at
 stage `σ` is `b` at the stage extended by `a[σ]`, under the valuation
 extended by an approximant of `a`.  `popl27`'s `LE_Interp.inst`. -/
 theorem Interp.inst {B : Term} (hΔ : ⊢ Δ) (hΓ : ⊢ Γ)
     (hA : Γ ⊢ A : .sort u) (hat : Γ ⊢ a : A) (hb : A :: Γ ⊢ b : B)
-    (hPin : b.Pinned (A :: Γ)) (Wσ : Ctx.SubstEq Δ σ σ Γ) (hAdm : Adm Δ Γ σ ρ)
-    (hadom : SoundTy Γ a A) (hρ : ρ.WF Δ Γ) :
+    (Wσ : Ctx.SubstEq Δ σ σ Γ) (hAdm : Adm Δ Γ σ ρ) (hadir : DirAt Γ a) (hρ : ρ.WF Δ Γ) :
     Interp Δ Γ (b.inst a) σ ρ m ↔
     ∃ x, Interp Δ (A :: Γ) b ((Subst.one a).comp σ) (ρ.push x) m ∧ Interp Δ Γ a σ ρ x := by
   -- at `θ = one a`: slot `0` holds the argument's approximant and slot
   -- `i+1` the valuation's own; the stage types slot `0` and nothing asks
   -- about the rest
-  have hSat := Subst.Saturates.one hΓ hAdm hA hat hadom
   have Wθ : Ctx.SubstEq Γ (.one a) (.one a) (A :: Γ) := by
     refine .cons ?_ hA ?_
     · simpa [Subst.one] using Ctx.SubstEq.id hΓ
     · simpa [Subst.one, subst_id] using hat
   refine ⟨fun h => ?_, fun ⟨x, hb', hx⟩ => ?_⟩
-  · obtain ⟨ρ', hb', hs⟩ := to_substTerm (Γ := A :: Γ) hΔ ⟨hΓ, _, hA⟩ hb hPin hΓ Wθ Wσ hAdm hSat h
+  · obtain ⟨ρ', hb', hs⟩ := to_substTerm (Γ := A :: Γ) hΔ ⟨hΓ, _, hA⟩
+      hb hΓ Wθ (Subst.Dir.one hadir) Wσ hAdm h
     refine ⟨ρ' 0, hb'.mono_val hΔ (fun {_ _} hlk => ?_), hs .zero⟩
     cases hlk with
     | zero => exact .refl (hs .zero).wf
@@ -991,44 +783,44 @@ is reused verbatim.
 
 The context of the body's interpretation changes from `A :: Γ` to
 `A' :: Γ`, and that is free: `Interp` never looks at its context index
-(`Interp.ctx`).  It is the *stage* that carries the content, and the
-stage is untouched. -/
+(`Interp.ctx`).  The stage moves from `σ` to `σ₂`, and the body moves
+with it by its own `SoundEq` at the stages extended by the entry's
+label term. -/
 theorem sound_forallE_eq_of {Γ : List Term} {A A' B B' : Term} {u v : Bool}
     (hAA' : Γ ⊢ A ≡ A' : .sort u) (hBB' : A :: Γ ⊢ B ≡ B' : .sort v)
-    (ihA : SoundEq Γ A A') (ihAtyD : SoundTy Γ A (.sort u))
-    (ihB : SoundEq (A :: Γ) B B')
-    {Δ : List Term} {σ ρ} (hAdm : Adm Δ Γ σ ρ)
-    {m : TShape} (H : Interp Δ Γ (.forallE A B) σ ρ m) :
-    Interp Δ Γ (.forallE A' B') σ ρ m := by
+    (ihA : SoundEq Γ A A') (ihB : SoundEq (A :: Γ) B B')
+    {Δ : List Term} {σ σ₂ ρ} (hAdm : Adm Δ Γ σ ρ) (hAdm₂ : Adm Δ Γ σ₂ ρ)
+    (W : Ctx.SubstEq Δ σ σ₂ Γ) {m : TShape} (H : Interp Δ Γ (.forallE A B) σ ρ m) :
+    Interp Δ Γ (.forallE A' B') σ₂ ρ m := by
   have hΔ := hAdm.ctx
-  have W := hAdm.stage
   have ⟨⟨_, hAσ⟩, _, hBσ⟩ :
-      PiLabelEq Δ (A.subst σ) (B.subst σ.lift) (A'.subst σ) (B'.subst σ.lift) :=
+      PiLabelEq Δ (A.subst σ) (B.subst σ.lift) (A'.subst σ₂) (B'.subst σ₂.lift) :=
     PiLabelEq.subst hΔ W ⟨⟨u, hAA'⟩, v, hBB'⟩
   have hΓA' : ⊢ (A' :: Γ) := ⟨W.wf, _, hAA'.hasType.2⟩
   cases H with
   | bot => exact .bot
   | forallE hA hd hwf hNV hbody hle hAt hBt
-  refine .forallE ((ihA hAdm).1 hA) hd ?_ hNV (fun e he => ?_) ?_ ⟨u, hAA'.hasType.2⟩ ⟨v, ?_⟩
+  refine .forallE ((ihA hAdm hAdm₂ W).1 hA) hd ?_ hNV (fun e he => ?_) ?_ ⟨u, hAA'.hasType.2⟩ ⟨v, ?_⟩
   · refine ⟨⟨_, hAσ.hasType.2⟩, ⟨_, (hAσ.defeqDF_l hΔ hBσ).hasType.2⟩, ?_, ?_, trivial⟩
     · exact hwf.2.2.1.conv ⟨_, hAσ.symm⟩
     refine ShapeFun.WF.name ((ShapeFun.WF.forget hwf.2.2.2.1).retype ⟨_, hAσ⟩) fun e he => ?_
     refine (hwf.2.2.2.1.canon e he).conv
       ⟨_, hAσ.hasType.2.instDF hΔ .sort (hAσ.defeqDF_l hΔ hBσ).symm ?_⟩
     exact hAσ.defeqDF (hwf.2.2.2.1.1 e he).2.1
-  · -- the body, at the stage extended by the entry's label
+  · -- the body, at both stages extended by the entry's label
     have hwe := hwf.2.2.2.1.1 e he
-    have W' : Ctx.SubstEq Δ (σ.cons e.tm) (σ.cons e.tm) (A :: Γ) := .cons W hAA'.hasType.1 hwe.2.1
-    have hAdm' : Adm Δ (A :: Γ) (σ.cons e.tm) (ρ.push e.inp.T) :=
-      .cons hAdm W' W.wf hA ⟨hNV e he, ihAtyD.codeAt hAdm hA⟩
-    exact ((ihB hAdm').1 (hbody e he)).ctx hΓA' (.defeqHead W.wf hAA') Lookup.cons_head
+    have hA₀ := hAA'.hasType.1
+    have hsl := (⟨hNV e he, hwf.2.2.1⟩ : TShape.Slot ..)
+    have hb := (ihB (hAdm.cons_slot hA₀ hwe.2.1 hA hsl)
+      (hAdm₂.cons_slot₂ hA₀ W ihA.stage hAdm hwe.2.1 hA hsl) (.cons W hA₀ hwe.2.1)).1 (hbody e he)
+    exact hb.ctx hΓA' (.defeqHead W.wf hAA') Lookup.cons_head
   · refine hle.trans hΔ (TShape.LE.T.2 ⟨⟨⟨_, hAσ⟩, _, hBσ⟩, ?_, ?_, hwf.2.2.1, hwf.2.2.2.1.canon⟩)
     · exact .refl hwf.2.2.1.forget
     · exact .refl hwf.2.2.2.1.forget
   · exact IsDefEq.ctx_id hΓA' (.defeqHead W.wf hAA') hBB'.hasType.2
 
 /-- The `SoundEq` half of `forallEDF`: the two Π-types have the same
-approximants at every stage.
+approximants across definitionally equal stages.
 
 Both directions are the same argument, run on the mirrored data -- which
 is exactly why the rule carries its codomain premise twice, once over
@@ -1037,12 +829,10 @@ have no induction hypothesis to run. -/
 theorem sound_forallE_eq {Γ : List Term} {A A' B B' : Term} {u v : Bool}
     (hAA' : Γ ⊢ A ≡ A' : .sort u)
     (hB : A :: Γ ⊢ B ≡ B' : .sort v) (hB' : A' :: Γ ⊢ B ≡ B' : .sort v)
-    (ihA : SoundEq Γ A A') (ihAtyD : SoundTy Γ A (.sort u))
-    (ihB : SoundEq (A :: Γ) B B') (ihB' : SoundEq (A' :: Γ) B B') :
-    SoundEq Γ (.forallE A B) (.forallE A' B') := by
-  intro Δ σ ρ hAdm m
-  exact ⟨sound_forallE_eq_of hAA' hB ihA ihAtyD ihB hAdm,
-    sound_forallE_eq_of hAA'.symm hB'.symm ihA.symm (ihAtyD.of_eq hAA' ihA) ihB'.symm hAdm⟩
+    (ihA : SoundEq Γ A A') (ihB : SoundEq (A :: Γ) B B') (ihB' : SoundEq (A' :: Γ) B B') :
+    SoundEq Γ (.forallE A B) (.forallE A' B') := fun _ _ _ _ hAdm hAdm₂ W _ =>
+  ⟨sound_forallE_eq_of hAA' hB ihA ihB hAdm hAdm₂ W,
+    sound_forallE_eq_of hAA'.symm hB'.symm ihA.symm ihB'.symm hAdm₂ hAdm (W.symm hAdm.ctx)⟩
 
 /-! ## Σ, which mirrors Π
 
@@ -1105,30 +895,30 @@ theorem CodeAt.sigma {Γ : List Term} {A B : Term} {u v : Bool}
 `sound_forallE_eq_of` for what it. -/
 theorem sound_sigma_eq_of {Γ : List Term} {A A' B B' : Term} {u v : Bool}
     (hAA' : Γ ⊢ A ≡ A' : .sort u) (hBB' : A :: Γ ⊢ B ≡ B' : .sort v)
-    (ihA : SoundEq Γ A A') (ihAtyD : SoundTy Γ A (.sort u))
-    (ihB : SoundEq (A :: Γ) B B')
-    {Δ : List Term} {σ ρ} (hAdm : Adm Δ Γ σ ρ)
-    {m : TShape} (H : Interp Δ Γ (.sigma A B) σ ρ m) :
-    Interp Δ Γ (.sigma A' B') σ ρ m := by
+    (ihA : SoundEq Γ A A') (ihB : SoundEq (A :: Γ) B B')
+    {Δ : List Term} {σ σ₂ ρ} (hAdm : Adm Δ Γ σ ρ) (hAdm₂ : Adm Δ Γ σ₂ ρ)
+    (W : Ctx.SubstEq Δ σ σ₂ Γ) {m : TShape} (H : Interp Δ Γ (.sigma A B) σ ρ m) :
+    Interp Δ Γ (.sigma A' B') σ₂ ρ m := by
   have hΔ := hAdm.ctx
-  have W := hAdm.stage
   have ⟨⟨_, hAσ⟩, _, hBσ⟩ :
-      PiLabelEq Δ (A.subst σ) (B.subst σ.lift) (A'.subst σ) (B'.subst σ.lift) :=
+      PiLabelEq Δ (A.subst σ) (B.subst σ.lift) (A'.subst σ₂) (B'.subst σ₂.lift) :=
     PiLabelEq.subst hΔ W ⟨⟨u, hAA'⟩, v, hBB'⟩
   have hΓA' : ⊢ (A' :: Γ) := ⟨W.wf, _, hAA'.hasType.2⟩
   cases H with | bot => exact .bot | sigma hA hd hwf hNV hbody hle hAt hBt
-  refine .sigma ((ihA hAdm).1 hA) hd ?_ hNV (fun e he => ?_) ?_ ⟨u, hAA'.hasType.2⟩ ⟨v, ?_⟩
+  refine .sigma ((ihA hAdm hAdm₂ W).1 hA) hd ?_ hNV (fun e he => ?_) ?_ ⟨u, hAA'.hasType.2⟩ ⟨v, ?_⟩
   · refine ⟨⟨_, hAσ.hasType.2⟩, ⟨_, (hAσ.defeqDF_l hΔ hBσ).hasType.2⟩, ?_, ?_, trivial⟩
     · exact hwf.2.2.1.conv ⟨_, hAσ.symm⟩
     refine ShapeFun.WF.name ((ShapeFun.WF.forget hwf.2.2.2.1).retype ⟨_, hAσ⟩) fun e he => ?_
     refine (hwf.2.2.2.1.canon e he).conv
       ⟨_, hAσ.hasType.2.instDF hΔ .sort (hAσ.defeqDF_l hΔ hBσ).symm ?_⟩
     exact hAσ.defeqDF (hwf.2.2.2.1.1 e he).2.1
-  · have hwe := hwf.2.2.2.1.1 e he
-    have W' : Ctx.SubstEq Δ (σ.cons e.tm) (σ.cons e.tm) (A :: Γ) := .cons W hAA'.hasType.1 hwe.2.1
-    have hAdm' : Adm Δ (A :: Γ) (σ.cons e.tm) (ρ.push e.inp.T) :=
-      .cons hAdm W' W.wf hA ⟨hNV e he, ihAtyD.codeAt hAdm hA⟩
-    exact ((ihB hAdm').1 (hbody e he)).ctx hΓA' (.defeqHead W.wf hAA') Lookup.cons_head
+  · -- the body, at both stages extended by the entry's label
+    have hwe := hwf.2.2.2.1.1 e he
+    have hA₀ := hAA'.hasType.1
+    have hsl := (⟨hNV e he, hwf.2.2.1⟩ : TShape.Slot ..)
+    have hb := (ihB (hAdm.cons_slot hA₀ hwe.2.1 hA hsl)
+      (hAdm₂.cons_slot₂ hA₀ W ihA.stage hAdm hwe.2.1 hA hsl) (.cons W hA₀ hwe.2.1)).1 (hbody e he)
+    exact hb.ctx hΓA' (.defeqHead W.wf hAA') Lookup.cons_head
   · refine hle.trans hΔ (TShape.LE.T.2 ⟨⟨⟨_, hAσ⟩, _, hBσ⟩, ?_, ?_, hwf.2.2.1, hwf.2.2.2.1.canon⟩)
     · exact .refl hwf.2.2.1.forget
     · exact .refl hwf.2.2.2.1.forget
@@ -1138,12 +928,10 @@ theorem sound_sigma_eq_of {Γ : List Term} {A A' B B' : Term} {u v : Bool}
 theorem sound_sigma_eq {Γ : List Term} {A A' B B' : Term} {u v : Bool}
     (hAA' : Γ ⊢ A ≡ A' : .sort u)
     (hB : A :: Γ ⊢ B ≡ B' : .sort v) (hB' : A' :: Γ ⊢ B ≡ B' : .sort v)
-    (ihA : SoundEq Γ A A') (ihAtyD : SoundTy Γ A (.sort u))
-    (ihB : SoundEq (A :: Γ) B B') (ihB' : SoundEq (A' :: Γ) B B') :
-    SoundEq Γ (.sigma A B) (.sigma A' B') := by
-  intro Δ σ ρ hAdm m
-  exact ⟨sound_sigma_eq_of hAA' hB ihA ihAtyD ihB hAdm,
-    sound_sigma_eq_of hAA'.symm hB'.symm ihA.symm (ihAtyD.of_eq hAA' ihA) ihB'.symm hAdm⟩
+    (ihA : SoundEq Γ A A') (ihB : SoundEq (A :: Γ) B B') (ihB' : SoundEq (A' :: Γ) B B') :
+    SoundEq Γ (.sigma A B) (.sigma A' B') := fun _ _ _ _ hAdm hAdm₂ W _ =>
+  ⟨sound_sigma_eq_of hAA' hB ihA ihB hAdm hAdm₂ W,
+    sound_sigma_eq_of hAA'.symm hB'.symm ihA.symm ihB'.symm hAdm₂ hAdm (W.symm hAdm.ctx)⟩
 
 /-! ## λ
 
@@ -1178,44 +966,19 @@ theorem mem_le_levelMax {α : Type _} {f : α → Nat} {k : Nat} {g : List α} {
   · exact h ▸ Nat.le_max_left ..
   · exact Nat.le_trans (ih h) (Nat.le_max_right ..)
 
-/-- **A graph of a family's values is coherent.**  Two entries whose
-labels become definitionally equal at a later stage name one slot of the
-family, their inputs join there, and the family's directedness puts both
-values under one shape — the λ case's cross-pair argument, with the
-*codomain* in place of the body.  It is what makes the Π-shape
-built below well formed. -/
-theorem graph_coherent {Γ Δ : List Term} {A C t : Term} {σ ρ} {u : Bool}
-    (hΓ : ⊢ Γ) (hAty : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ t : C) (W : Ctx.SubstEq Δ σ σ Γ)
-    (hwρ : Valuation.WF Δ Γ ρ) {k} {f : ShapeFun k}
-    (hent : ∀ e ∈ f, Shape.WF Δ e.inp)
+/-- **A graph of a family's values is coherent**: `graph_cross` with both
+graphs the same, and the *codomain* as the body family.  It is what makes
+the Π-shape built below well formed. -/
+theorem graph_coherent {Γ Δ : List Term} {A t : Term} {σ ρ} {u : Bool}
+    (hAdm : Adm Δ Γ σ ρ) (hAty : Γ ⊢ A : .sort u)
+    {d : TShape} (hd : Interp Δ Γ A σ ρ d) (hdc : d.WF Δ (A.subst σ))
+    (hdir : SoundDir (A :: Γ) t) {k} {f : ShapeFun k}
+    (hent : ∀ e ∈ f, Shape.WF Δ e.inp) (hnm : ∀ e ∈ f, d.Named Δ e.inp.T e.tm)
     (hbody : ∀ e ∈ f, Interp Δ (A :: Γ) t (σ.cons e.tm) (ρ.push e.inp.T) e.out.T) :
-    f.Compat Shape.Compat Δ (A.subst σ) f := by
-  have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hAty⟩
-  have ihBdir := (hB.dir hΓA).1
-  intro e he e' he' Θ τ hΘ Wτ hlabq hin
-  have Wc : Ctx.SubstEq Θ (σ.comp τ) (σ.comp τ) Γ := Wτ.comp hΘ W
-  have hwρτ : Valuation.WF Θ Γ (ρ.subst τ) := Valuation.WF.subst hΘ Wτ hwρ
-  have hwx₁ : TShape.WF Θ (Shape.T (e.inp.subst τ)) := Shape.WF.subst hΘ Wτ (hent e he)
-  have hwx₂ : TShape.WF Θ (Shape.T (e'.inp.subst τ)) := Shape.WF.subst hΘ Wτ (hent e' he')
-  have hcx : TShape.Compat Θ (Shape.T (e.inp.subst τ)) (Shape.T (e'.inp.subst τ)) :=
-    TShape.Compat.T.2 hin
-  have hwxj := hwx₁.join hΘ hcx hwx₂
-  have ⟨hjx₁, hjx₂⟩ := TShape.le_join hΘ hwx₁ hwx₂ hcx
-  -- the label equation puts the two bodies at one stage
-  have heq : Θ ⊢ e'.tm.subst τ ≡ e.tm.subst τ : (A.subst σ).subst τ := hlabq.2.symm
-  rw [subst_subst] at heq
-  have Wcons : Ctx.SubstEq Θ ((σ.comp τ).cons (e'.tm.subst τ))
-      ((σ.comp τ).cons (e.tm.subst τ)) (A :: Γ) := .cons Wc hAty heq
-  have Wdiag : Ctx.SubstEq Θ ((σ.comp τ).cons (e.tm.subst τ))
-      ((σ.comp τ).cons (e.tm.subst τ)) (A :: Γ) := .cons Wc hAty heq.hasType.2
-  have hb₁ := (hbody e he).subst hΘ Wτ
-  have hb₂0 := (hbody e' he').subst hΘ Wτ
-  rw [Subst.cons_comp, Valuation.subst_push] at hb₁ hb₂0
-  have hb₂ := IsDefEq.stage hΓA hB hΘ Wcons hb₂0
-  have hb₁' := hb₁.mono_val hΘ (Valuation.LE.push.2 ⟨Valuation.LE.refl hwρτ, hjx₁⟩)
-  have hb₂' := hb₂.mono_val hΘ (Valuation.LE.push.2 ⟨Valuation.LE.refl hwρτ, hjx₂⟩)
-  obtain ⟨_, _, _, hs₁, hs₂⟩ := ihBdir hΘ Wdiag (hwρτ.push hwxj) hb₁' hb₂'
-  exact TShape.Compat.T.1 (TShape.Compat.of_common_upper hΘ (by assumption) hs₁ hs₂)
+    f.Compat Shape.Compat Δ (A.subst σ) f :=
+  (ShapeFun.lift_compat (Nat.le_refl k)).1 <|
+    graph_cross hAdm hAty hd hdc hdir (Nat.le_refl k) (Nat.le_refl k)
+      hent hent hnm hnm hbody hbody
 
 /-- Each entry of a λ-approximant is an admissible stage: its label is
 typed at the domain, and the slot it opens is hereditarily typed there
@@ -1240,8 +1003,8 @@ interprets `Π A B`, it types the λ-shape, and its graph looks up each
 entry's code.  `sound_lam_dom` instantiates the codes with the body's
 own saturation. -/
 theorem lam_pi_code {Γ Δ : List Term} {A B : Term} {u v : Bool} {σ ρ}
-    (hΓ : ⊢ Γ) (hAty : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B : .sort v) (ihAd : SoundTy Γ A (.sort u))
-    (ihBty : SoundTy (A :: Γ) B (.sort v))
+    (hAty : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B : .sort v) (ihAd : SoundTy Γ A (.sort u))
+    (ihBty : SoundTy (A :: Γ) B (.sort v)) (ihBdir : SoundDir (A :: Γ) B)
     (hAdm : Adm Δ Γ σ ρ)
     {n} {g : ShapeFun n} {d : TShape}
     (hA : Interp Δ Γ A σ ρ d) (hd : d.HasType Δ .type)
@@ -1266,8 +1029,6 @@ theorem lam_pi_code {Γ Δ : List Term} {A B : Term} {u v : Bool} {σ ρ}
   have hΔ := hAdm.ctx
   have W := hAdm.stage
   have ihBc := ihBty.codeAt
-  have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hAty⟩
-  have ihBdir := (hB.dir hΓA).1
   have hwρ := hAdm.wf
   have hstage := lam_stage hAty ihAd hAdm hA hwf hNV
   -- the codes, collected and brought to one level
@@ -1308,6 +1069,8 @@ theorem lam_pi_code {Γ Δ : List Term} {A B : Term} {u v : Bool} {σ ρ}
   -- so the Π-shape is well formed and interprets `Π A B`
   have hAσ : Δ ⊢ A.subst σ : .sort u := hAty.subst hΔ W
   have hΔA : ⊢ (A.subst σ :: Δ) := ⟨hΔ, _, hAσ⟩
+  have hAk : Interp Δ Γ A σ ρ (d.2.lift k).T :=
+    hA.mono hΔ (TShape.LE.lift_le hΔ (m := d) hkd hd.wf.1)
   have hcdPi : (d.2.lift k).WF Δ (A.subst σ) :=
     (Shape.lift_wf hkd).2 (ihAd.codeAt hAdm hA)
   have hcfPi (e) (he : e ∈ f) : Shape.WF Δ e.out ((B.subst σ.lift).inst e.tm) := by
@@ -1319,11 +1082,11 @@ theorem lam_pi_code {Γ Δ : List Term} {A B : Term} {u v : Bool} {σ ρ}
       (.forallE (A.subst σ) (B.subst σ.lift) (d.2.lift k) f) := by
     refine ⟨⟨u, hAσ⟩, ⟨v, hB.subst hΔA (W.lift hAty hAσ)⟩, hcdPi, ?_, trivial⟩
     refine ShapeFun.WF.name ⟨fun e he => hfent e he, ?_⟩ hcfPi
-    exact graph_coherent hΓ hAty hB W hwρ (fun e he => (hfent e he).2.2.1) hfbody
+    exact graph_coherent hAdm hAty hAk hcdPi ihBdir (fun e he => (hfent e he).2.2.1) hfdom hfbody
   have hPi : Interp Δ Γ (.forallE A B) σ ρ
       (Shape.T (n := k+1) (.forallE (A.subst σ) (B.subst σ.lift) (d.2.lift k) f)) := by
     refine .forallE ?_ hdty hwfPi (fun e he => ?_) hfbody (.refl hwfPi) ⟨u, hAty⟩ ⟨v, hB⟩
-    · exact hA.mono hΔ (TShape.LE.lift_le hΔ (m := d) hkd hd.wf.1)
+    · exact hAk
     obtain ⟨p, hp, rfl⟩ := (hf e).1 he
     exact hfdom _ he
   -- the typing codes are the Π-entries, so the λ-shape is typed by it
@@ -1370,15 +1133,12 @@ still a λ-approximant, by the same coherence argument (`graph_coherent`)
 that `Interp.lam` wanted in the first place -- and then the codomain
 codes of `lam_pi_code` are exactly codes `Named` asks for. -/
 theorem sound_lam_dom {Γ : List Term} {A B b : Term} {u v : Bool}
-    (hΓ : ⊢ Γ) (hAty : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B : .sort v)
+    (hAty : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B : .sort v)
     (hb : A :: Γ ⊢ b : B) (ihAd : SoundTy Γ A (.sort u))
-    (ihBty : SoundTy (A :: Γ) B (.sort v))
-    (ihbdom : SoundTy (A :: Γ) b B) :
+    (ihBty : SoundTy (A :: Γ) B (.sort v)) (ihBdir : SoundDir (A :: Γ) B)
+    (ihbdom : SoundTy (A :: Γ) b B) (ihbdir : SoundDir (A :: Γ) b) :
     SoundTy Γ (.lam A b) (.forallE A B) := by
   have ihBc := ihBty.codeAt
-  have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hAty⟩
-  have ihbdir := (hb.dir hΓA).1
-  have ihBdir := (hB.dir hΓA).1
   intro Δ σ ρ hAdm m hm
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -1386,7 +1146,7 @@ theorem sound_lam_dom {Γ : List Term} {A B b : Term} {u v : Bool}
   cases hm with
   | bot =>
     exact ⟨.bot, .bot, .bot, TShape.bot_le' rfl, .bot, .bot (.bot (.bot .sort)), .bot⟩
-  | @lam _ _ _ _ n g d _ _ hA hd hwf hNV hbody hle hAt
+  | @lam _ _ _ _ n g d _ _ hA hd hc hwf hNV hbody hle hAt
   have hstage := lam_stage hAty ihAd hAdm hA hwf hNV
   -- saturate every body, and bring the enlarged outputs to one level
   obtain ⟨gs, hmap, hall⟩ := List.exists_pairs (β := TShape × TShape)
@@ -1424,6 +1184,9 @@ theorem sound_lam_dom {Γ : List Term} {A B b : Term} {u v : Bool}
       (TShape.LE.lift_le hΔ (m := ((Prod.snd p).1 : TShape)) (hkc p hp) (hswf p hp)) ?_
     refine (hall p hp).1.mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, ?_⟩)
     exact TShape.LE.le_lift hΔ (m := p.1.inp.T) hkn hwe.2.2.1
+  have hNV' (e) (he : e ∈ g') : TShape.Named Δ d e.inp.T e.tm := by
+    obtain ⟨p, hp, rfl⟩ := (hg' e).1 he
+    exact (hNV p.1 (hgsg p hp)).lift_subject hΔ hkn
   have hnotbot (e) (he : e ∈ g') : ¬ e.out.IsBot := by
     obtain ⟨p, hp, rfl⟩ := (hg' e).1 he
     intro hbot
@@ -1433,7 +1196,8 @@ theorem sound_lam_dom {Γ : List Term} {A B b : Term} {u v : Bool}
     have hbb : p.1.out = Shape.bot := TShape.le_bot hΔ this (hall p hp).2.1
     exact hbb ▸ Shape.isBot_bot
   have hwf' : Shape.WF (n := k+1) Δ (.lam (A.subst σ) g') := by
-    have hcoh := graph_coherent hΓ hAty hb W hwρ (fun e he => (hent' e he).2.2.1) hbody'
+    have hcoh := graph_coherent hAdm hAty hA (ihAd.codeAt hAdm hA) ihbdir
+      (fun e he => (hent' e he).2.2.1) hNV' hbody'
     refine ⟨?_, hnotbot, ⟨hent', hcoh⟩, hwf.2.2.2⟩
     intro hnil
     refine hwf.1 ?_
@@ -1445,9 +1209,7 @@ theorem sound_lam_dom {Γ : List Term} {A B b : Term} {u v : Bool}
     simp [this]
   -- the enlarged λ-shape is still an approximant of the λ
   have hlamI : Interp Δ Γ (.lam A b) σ ρ (Shape.T (n := k+1) (.lam (A.subst σ) g')) := by
-    refine .lam hA hd hwf' (fun e he => ?_) hbody' (.refl (TShape.WF.T.2 hwf')) hAt
-    obtain ⟨p, hp, rfl⟩ := (hg' e).1 he
-    exact (hNV p.1 (hgsg p hp)).lift_subject hΔ hkn
+    exact .lam hA hd hc hwf' hNV' hbody' (.refl (TShape.WF.T.2 hwf')) hAt
   -- and it dominates the given one: same entries, bigger outputs
   have hlamle : (Shape.T (n := n+1) (.lam (A.subst σ) g)).LE Δ
       (Shape.T (n := k+1) (.lam (A.subst σ) g')) := by
@@ -1471,12 +1233,9 @@ theorem sound_lam_dom {Γ : List Term} {A B b : Term} {u v : Bool}
     · exact (hwf.2.2.1.1 p.1 (hgsg p hp)).2.1
     exact .refl ((Shape.lift_wf hkn).2 (hwf.2.2.1.1 p.1 (hgsg p hp)).2.2.1)
   -- the Π-approximant, with the saturation's codes
-  have hNV' (e) (he : e ∈ g') : TShape.Named Δ d e.inp.T e.tm := by
-    obtain ⟨p, hp, rfl⟩ := (hg' e).1 he
-    exact (hNV p.1 (hgsg p hp)).lift_subject hΔ hkn
   obtain ⟨kP, dP, f, hPi, hty, hdtyP, hinP, hcodes, hcanPi⟩ :=
     lam_pi_code (Q := fun e c => TShape.Named Δ c e.out.T (Term.app ((Term.lam A b).subst σ) e.tm))
-      hΓ hAty hB ihAd ihBty hAdm hA hd hwf' hNV' (fun hle' hty' hQ => hQ.mono_r hΔ hle' hty')
+      hAty hB ihAd ihBty ihBdir hAdm hA hd hwf' hNV' (fun hle' hty' hQ => hQ.mono_r hΔ hle' hty')
       fun e he => by
         obtain ⟨p, hp, rfl⟩ := (hg' e).1 he
         refine ⟨p.snd.2, ?_, ?_, ?_⟩
@@ -1519,43 +1278,40 @@ theorem sound_lam_dom {Γ : List Term} {A B b : Term} {u v : Bool}
 A λ-shape carries only its *domain* label, so the two sides differ in
 that one term — and `Shape.LE` compares it up to definitional equality,
 so one λ-shape is below the other with the same graph.  The bodies move
-by their own `SoundEq` at each entry's stage (which is unchanged: the
-stage term is the entry's label, not the binder's annotation) and then
-`Interp.ctx` for the context whose head changed. -/
+by their own `SoundEq` between the two stages extended by the entry's
+label term (the stage term is the entry's label, not the binder's
+annotation), and then by `Interp.ctx` for the context whose head
+changed. -/
 theorem sound_lam_eq_of {Γ : List Term} {A A' b b' : Term} {u : Bool}
-    (hAA' : Γ ⊢ A ≡ A' : .sort u)
-    (ihA : SoundEq Γ A A') (ihAd : SoundTy Γ A (.sort u))
-    (ihb : SoundEq (A :: Γ) b b')
-    {Δ : List Term} {σ ρ} (hAdm : Adm Δ Γ σ ρ)
-    {m : TShape} (H : Interp Δ Γ (.lam A b) σ ρ m) :
-    Interp Δ Γ (.lam A' b') σ ρ m := by
+    (hAA' : Γ ⊢ A ≡ A' : .sort u) (ihA : SoundEq Γ A A') (ihb : SoundEq (A :: Γ) b b')
+    {Δ : List Term} {σ σ₂ ρ} (hAdm : Adm Δ Γ σ ρ) (hAdm₂ : Adm Δ Γ σ₂ ρ)
+    (W : Ctx.SubstEq Δ σ σ₂ Γ) {m : TShape} (H : Interp Δ Γ (.lam A b) σ ρ m) :
+    Interp Δ Γ (.lam A' b') σ₂ ρ m := by
   have hΔ := hAdm.ctx
-  have W := hAdm.stage
-  have hAσ : TyEq Δ (A.subst σ) (A'.subst σ) := ⟨u, hAA'.subst hΔ W⟩
-  cases H with | bot => exact .bot | @lam _ _ _ _ _ _ _ _ _ hA hd hwf hNV hbody hle
-  have hwf' : (Shape.lam (A'.subst σ) _).WF Δ :=
+  have hA₀ := hAA'.hasType.1
+  have hAσ : TyEq Δ (A.subst σ) (A'.subst σ₂) := ⟨u, hAA'.subst' hΔ W⟩
+  cases H with | bot => exact .bot | @lam _ _ _ _ _ _ _ _ _ hA hd hc hwf hNV hbody hle
+  have hwf' : (Shape.lam (A'.subst σ₂) _).WF Δ :=
     ⟨hwf.1, hwf.2.1, hwf.2.2.1.retype hAσ, hAσ.refl_r⟩
-  refine .lam ((ihA hAdm).1 hA) hd hwf' hNV (fun e he => ?_) ?_ ⟨u, hAA'.hasType.2⟩
-  · -- the body, at the stage extended by the entry's label
+  refine .lam ((ihA hAdm hAdm₂ W).1 hA) hd (hc.conv hAσ.symm)
+    hwf' hNV (fun e he => ?_) ?_ ⟨u, hAA'.hasType.2⟩
+  · -- the body, at both stages extended by the entry's label
     have hwe := hwf.2.2.1.1 e he
-    have W' : Ctx.SubstEq Δ (σ.cons e.tm) (σ.cons e.tm) (A :: Γ) := .cons W hAA'.hasType.1 hwe.2.1
-    have hAdm' : Adm Δ (A :: Γ) (σ.cons e.tm) (ρ.push e.inp.T) :=
-      .cons hAdm W' W.wf hA ⟨hNV e he, ihAd.codeAt hAdm hA⟩
-    have hΓA' : ⊢ (A' :: Γ) := ⟨W.wf, _, hAA'.hasType.2⟩
-    exact ((ihb hAdm').1 (hbody e he)).ctx hΓA' (.defeqHead W.wf hAA') Lookup.cons_head
+    have hsl := (⟨hNV e he, hc⟩ : TShape.Slot ..)
+    have hb := (ihb (hAdm.cons_slot hA₀ hwe.2.1 hA hsl)
+      (hAdm₂.cons_slot₂ hA₀ W ihA.stage hAdm hwe.2.1 hA hsl) (.cons W hA₀ hwe.2.1)).1 (hbody e he)
+    exact hb.ctx ⟨W.wf, _, hAA'.hasType.2⟩ (.defeqHead W.wf hAA') Lookup.cons_head
   exact hle.trans hΔ (TShape.LE.T.2 ⟨.refl hwf.2.2.1, hwf.1, hwf.2.1, hAσ, hwf.2.2.2⟩)
 
 /-- The `SoundEq` half of `lamDF`, both directions on the mirrored data —
 which is why the rule carries its body premise twice, once over each
 domain. -/
 theorem sound_lam_eq {Γ : List Term} {A A' b b' : Term} {u : Bool}
-    (hAA' : Γ ⊢ A ≡ A' : .sort u)
-    (ihA : SoundEq Γ A A') (ihAd : SoundTy Γ A (.sort u))
+    (hAA' : Γ ⊢ A ≡ A' : .sort u) (ihA : SoundEq Γ A A')
     (ihb : SoundEq (A :: Γ) b b') (ihb' : SoundEq (A' :: Γ) b b') :
-    SoundEq Γ (.lam A b) (.lam A' b') := by
-  intro Δ σ ρ hAdm m
-  exact ⟨sound_lam_eq_of hAA' ihA ihAd ihb hAdm,
-    sound_lam_eq_of hAA'.symm ihA.symm (ihAd.of_eq hAA' ihA) ihb'.symm hAdm⟩
+    SoundEq Γ (.lam A b) (.lam A' b') := fun _ _ _ _ hAdm hAdm₂ W _ =>
+  ⟨sound_lam_eq_of hAA' ihA ihb hAdm hAdm₂ W,
+    sound_lam_eq_of hAA'.symm ihA.symm ihb'.symm hAdm₂ hAdm (W.symm hAdm.ctx)⟩
 
 /-! ## Pairs
 
@@ -1582,7 +1338,7 @@ and be proved before soundness. -/
 /-! ## The first projection
 
 `Interp.fst` reads the first component off a pair shape, so both halves
-are the pair's: `SoundEq` is the argument's clause by clause, and for
+are the pair's: `SoundEqAt` is the argument's clause by clause, and for
 `SoundTy` the component's typing is the `HasType.pair` clause's own
 `hxd`, brought down by `mono_l` and retyped at the Σ's domain by
 `mono_r`.  The second projection is not here: its type is `B[fst p]`, and
@@ -1602,7 +1358,7 @@ single entry `(A[σ], a[σ], x, m)` carries the type witness that
 theorem sound_pair_fst {Γ : List Term} {A B a b : Term} {u : Bool}
     (hA : Γ ⊢ A : .sort u) (ha : Γ ⊢ a : A)
     (ihAty : SoundTy Γ A (.sort u)) (ihadom : SoundTy Γ a A) :
-    SoundEq Γ (.fst (.pair A B a b)) a := by
+    SoundEqAt Γ (.fst (.pair A B a b)) a := by
   intro Δ σ ρ hAdm m
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -1628,12 +1384,11 @@ theorem sound_pair_fst {Γ : List Term} {A B a b : Term} {u : Bool}
 /-- The second projection of a pair: the `pair_snd` case. -/
 theorem sound_pair_snd {Γ : List Term} {A B a b : Term} {u v : Bool}
     (hΓ : ⊢ Γ) (hA : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B : .sort v) (ha : Γ ⊢ a : A)
-    (hPB : B.Pinned (A :: Γ))
     (hfst : Γ ⊢ .fst (.pair A B a b) ≡ a : A)
     (ihAty : SoundTy Γ A (.sort u)) (ihadom : SoundTy Γ a A)
-    (ihbdom : SoundTy Γ b (B.inst a)) :
-    SoundEq Γ (.snd (.pair A B a b)) b := by
-  have ihadir := (ha.dir hΓ).1
+    (ihbdom : SoundTy Γ b (B.inst a))
+    (ihadir : DirAt Γ a) :
+    SoundEqAt Γ (.snd (.pair A B a b)) b := by
   intro Δ σ ρ hAdm m
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -1655,8 +1410,7 @@ theorem sound_pair_snd {Γ : List Term} {A B a b : Term} {u v : Bool}
   -- component comes with the code that types it
   obtain ⟨⟨nb, sb⟩, c, hmb, hmle, hc, hNV, _⟩ := ihbdom hAdm h
   have hdc := hNV.forget
-  obtain ⟨x₀, hbody₀, hx₀⟩ :=
-    (Interp.inst (A := A) (b := B) hΔ hΓ hA ha hB hPB W hAdm ihadom hwρ).1 hc
+  obtain ⟨x₀, hbody₀, hx₀⟩ := (Interp.inst (A := A) (b := B) hΔ hΓ hA ha hB W hAdm ihadir hwρ).1 hc
   obtain ⟨x, d, hx, hlex, hd, hNV, hdcx⟩ := ihadom hAdm hx₀
   have hbody : Interp Δ (A :: Γ) B ((Subst.one a).comp σ) (ρ.push x) c :=
     hbody₀.mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, hlex⟩)
@@ -1677,7 +1431,7 @@ theorem sound_pair_snd {Γ : List Term} {A B a b : Term} {u v : Bool}
     refine Interp.mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, .le_lift hΔ hkx hx.wf⟩) ?_
     rw [← Subst.one_comp]; exact hbody
   refine .snd (.pair (c := c) (hx.lift hΔ hkx) ?_ hd ?_ ?_ hwf hbody' ?_ (.refl hwf) ⟨u, hA⟩ ha)
-    (hfst.symm.subst hΔ W) ?_ (.of_typed hfst.hasType.1 (.refl hAσ))
+    (hfst.symm.subst hΔ W) ?_
   · exact Interp.lift (m := ⟨nb, sb⟩) hΔ hkn hmb
   · exact ihAty.isType hAdm hd
   · exact ⟨hNV.lift_subject hΔ hkx, hdcx⟩
@@ -1735,18 +1489,16 @@ theorem sound_fst {Γ : List Term} {A B p p' : Term}
     (ihe : SoundEq Γ p p') (ihty : SoundTy Γ p (.sigma A B)) :
     SoundEq Γ (.fst p) (.fst p') ∧ TypedAt Γ (.fst p) A := by
   constructor
-  · intro Δ σ ρ hAdm m
-    have hΔ := hAdm.ctx
-    have W := hAdm.stage
+  · intro Δ σ σ₂ ρ hAdm hAdm₂ W m
     constructor
     · intro h
       cases h with
       | bot => exact .bot
-      | fst hp hle => exact .fst ((ihe hAdm).1 hp) hle
+      | fst hp hle => exact .fst ((ihe hAdm hAdm₂ W).1 hp) hle
     · intro h
       cases h with
       | bot => exact .bot
-      | fst hp hle => exact .fst ((ihe hAdm).2 hp) hle
+      | fst hp hle => exact .fst ((ihe hAdm hAdm₂ W).2 hp) hle
   · intro Δ σ ρ hAdm m hm
     have hΔ := hAdm.ctx
     cases hm with | bot => exact ⟨.bot, .bot, .bot (.bot .sort)⟩ | fst hp hle
@@ -1762,7 +1514,7 @@ for every entry.  This is the Σ-shape whose domain is the clause's own
 domain slot joined with a code for `a`, and whose graph has one entry
 per code, and `sound_pair_dom` reads the hereditary typing off it. -/
 theorem pair_sigma_code {Γ Δ : List Term} {A B a : Term} {u v : Bool} {σ ρ}
-    (hΓ : ⊢ Γ) (hAty : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B : .sort v)
+    (hAty : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B : .sort v)
     (ihAty : SoundTy Γ A (.sort u))
     (ihaty : SoundTy Γ a A)
     (ihBty : SoundTy (A :: Γ) B (.sort v))
@@ -1774,7 +1526,8 @@ theorem pair_sigma_code {Γ Δ : List Term} {A B a : Term} {u v : Bool} {σ ρ}
     (hdc : d.WF Δ (A.subst σ))
     (hwp : Shape.WF (n := n+1) Δ (.pair (A.subst σ) (a.subst σ) x y))
     (hcode : Interp Δ (A :: Γ) B (σ.cons (a.subst σ)) (ρ.push x.T) c)
-    (hcty : c.Named Δ y.T ob) :
+    (hcty : c.Named Δ y.T ob)
+    (ihAdir : DirAt Γ A) (ihBdir : SoundDir (A :: Γ) B) :
     ∃ (k : Nat) (dk : Shape k) (f : ShapeFun k),
       Interp Δ Γ (.sigma A B) σ ρ
         (Shape.T (n := k+1) (.sigma (A.subst σ) (B.subst σ.lift) dk f)) ∧
@@ -1790,9 +1543,6 @@ theorem pair_sigma_code {Γ Δ : List Term} {A B a : Term} {u v : Bool} {σ ρ}
   have W := hAdm.stage
   have ihAc := ihAty.codeAt
   have ihBc := ihBty.codeAt
-  have ihAdir := (hAty.dir hΓ).1
-  have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hAty⟩
-  have ihBdir := (hB.dir hΓA).1
   have hwρ := hAdm.wf
   have hAσ : Δ ⊢ A.subst σ : .sort u := hAty.subst hΔ W
   have hΔA : ⊢ (A.subst σ :: Δ) := ⟨hΔ, _, hAσ⟩
@@ -1803,7 +1553,7 @@ theorem pair_sigma_code {Γ Δ : List Term} {A B a : Term} {u v : Bool} {σ ρ}
       .cons hAdm (.cons W hAty hwp.2.1) W.wf hA ⟨hNV, hdc⟩⟩
   -- the first component, typed at a domain shape joined with the clause's
   obtain ⟨c₀, hc₀, hxc₀⟩ := ihaty.approx hAdm ha
-  obtain ⟨hcd, hdj⟩ := ihAdir.join hΔ W hwρ hA hc₀
+  obtain ⟨hcd, hdj⟩ := ihAdir.join hAdm hA hc₀
   have hdjty : (d.join c₀).HasType Δ .type :=
     hd.join_sort' hΔ rfl (ihAty.isType hAdm hc₀) hcd
   obtain ⟨hled, hlec⟩ := TShape.le_join hΔ hA.wf hc₀.wf hcd
@@ -1838,6 +1588,8 @@ theorem pair_sigma_code {Γ Δ : List Term} {A B a : Term} {u v : Bool} {σ ρ}
     refine Interp.mono hΔ (TShape.LE.lift_le hΔ (m := c) hkc hcwf) ?_
     refine hcode.mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, ?_⟩)
     exact TShape.LE.le_lift hΔ (m := x.T) hkn (TShape.WF.T.2 hwp.2.2.2.1)
+  have hdjk : Interp Δ Γ A σ ρ ((d.join c₀).2.lift k).T :=
+    hdj.mono hΔ (TShape.LE.lift_le hΔ (m := d.join c₀) hkd hdjty.wf.1)
   have hcdSg : ((d.join c₀).2.lift k).WF Δ (A.subst σ) :=
     (Shape.lift_wf hkd).2 (hdc.join hΔ hcd (ihAc hAdm hc₀))
   have hcfSg (e) (he : e ∈ f) : Shape.WF Δ e.out ((B.subst σ.lift).inst e.tm) := by
@@ -1849,11 +1601,10 @@ theorem pair_sigma_code {Γ Δ : List Term} {A B a : Term} {u v : Bool} {σ ρ}
       (.sigma (A.subst σ) (B.subst σ.lift) ((d.join c₀).2.lift k) f) := by
     refine ⟨⟨u, hAσ⟩, ⟨v, hB.subst hΔA (W.lift hAty hAσ)⟩, hcdSg, ?_, trivial⟩
     refine ShapeFun.WF.name ⟨fun e he => hfent e he, ?_⟩ hcfSg
-    exact graph_coherent hΓ hAty hB W hwρ (fun e he => (hfent e he).2.2.1) hfbody
+    exact graph_coherent hAdm hAty hdjk hcdSg ihBdir (fun e he => (hfent e he).2.2.1) hfdom hfbody
   have hSg : Interp Δ Γ (.sigma A B) σ ρ
       (Shape.T (n := k+1) (.sigma (A.subst σ) (B.subst σ.lift) ((d.join c₀).2.lift k) f)) := by
-    refine .sigma ?_ hdty hwfSg hfdom hfbody (.refl hwfSg) ⟨u, hAty⟩ ⟨v, hB⟩
-    exact hdj.mono hΔ (TShape.LE.lift_le hΔ (m := d.join c₀) hkd hdjty.wf.1)
+    exact .sigma hdjk hdty hwfSg hfdom hfbody (.refl hwfSg) ⟨u, hAty⟩ ⟨v, hB⟩
   -- the code is the lookup at the pair's own name and first component
   have hlook : TEvaluates Δ f (A.subst σ) (a.subst σ) x.T
       (c.2.lift k).T :=
@@ -1895,16 +1646,14 @@ projections because both components do, moved along `pair_fst`/`pair_snd`;
 its code is `pair_sigma_code`'s. -/
 theorem sound_pair_dom {Γ : List Term} {A B a b : Term} {u v : Bool}
     (hΓ : ⊢ Γ) (hAty : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B : .sort v)
-    (hat : Γ ⊢ a : A) (hbt : Γ ⊢ b : B.inst a) (hPB : B.Pinned (A :: Γ))
+    (hat : Γ ⊢ a : A) (hbt : Γ ⊢ b : B.inst a)
     (ihAty : SoundTy Γ A (.sort u))
     (ihaty : SoundTy Γ a A)
     (ihbdom : SoundTy Γ b (B.inst a))
-    (ihBty : SoundTy (A :: Γ) B (.sort v)) :
+    (ihBty : SoundTy (A :: Γ) B (.sort v))
+    (ihAdir : DirAt Γ A) (ihadir : DirAt Γ a) (ihBdir : SoundDir (A :: Γ) B) :
     SoundTy Γ (.pair A B a b) (.sigma A B) := by
   have ihBc := ihBty.codeAt
-  have ihAdir := (hAty.dir hΓ).1
-  have ihadir := (hat.dir hΓ).1
-  have ihBdir := (hB.dir (show ⊢ (A :: Γ) from ⟨hΓ, _, hAty⟩)).1
   intro Δ σ ρ hAdm m hm
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -1919,9 +1668,9 @@ theorem sound_pair_dom {Γ : List Term} {A B a b : Term} {u v : Bool}
   have hdy' := hNV
   -- that code is `B` read at a slot approximating `a`
   obtain ⟨x₀, hbody₀, hx₀⟩ :=
-    (Interp.inst (A := A) (b := B) hΔ hΓ hAty hat hB hPB W hAdm ihaty hwρ).1 hcb
+    (Interp.inst (A := A) (b := B) hΔ hΓ hAty hat hB W hAdm ihadir hwρ).1 hcb
   -- joined with the given first component, then saturated
-  obtain ⟨x₁, _, hx₁, hxx₁, hx₀x₁⟩ := ihadir hΔ W hwρ ha hx₀
+  obtain ⟨x₁, _, hx₁, hxx₁, hx₀x₁⟩ := ihadir hAdm ha hx₀
   obtain ⟨x', d', hx', hx₁x', hd', hNV, hd'c⟩ := ihaty hAdm hx₁
   have hdx' := hNV
   have hd'ty : d'.HasType Δ .type := ihAty.isType hAdm hd'
@@ -1959,8 +1708,8 @@ theorem sound_pair_dom {Γ : List Term} {A B a b : Term} {u v : Bool}
       hcodeL hdyL.forget (.refl (TShape.WF.T.2 hwP)) hAt hat'
   have hPle := hxle.pair_mk hΔ hyle' hwp.1 (.refl hAσ) hwp.2.1
   obtain ⟨kS, dS, fS, hSg, hty, _, hdfst, ⟨cc, hlook, _, hccdom⟩, hScan⟩ :=
-    pair_sigma_code hΓ hAty hB ihAty ihaty ihBty hAdm
-      (hx'.lift hΔ hkx) hd' hd'ty hdxL hd'c hwP hcodeL hdyL
+    pair_sigma_code hAty hB ihAty ihaty ihBty hAdm
+      (hx'.lift hΔ hkx) hd' hd'ty hdxL hd'c hwP hcodeL hdyL ihAdir ihBdir
   -- the two β-rules, at the stage
   have hfst : Δ ⊢ (Term.fst (.pair A B a b)).subst σ ≡ a.subst σ : A.subst σ :=
     (hB.pair_fst₀ hΓ hat hbt).subst hΔ W
@@ -1983,59 +1732,46 @@ theorem sound_pair_dom {Γ : List Term} {A B a b : Term} {u v : Bool}
     simpa using h
 
 /-- One direction of the `SoundEq` half of `pairDF`.  A pair-shape's only
-label is its domain, and its entries' label terms name the *first
-component*, so the two things that move are that label (up to `TyEq`, as
-at λ) and those terms (along `a ≡ a'`, at the entry's own type).  The
-codomain's values do not move at all: their stage is the entry's label
-term, which is unchanged. -/
-theorem sound_pair_eq_of {Γ : List Term} {A A' B B' a a' b b' : Term} {u v : Bool}
+label is its domain, and its name is the *first component*, so the two
+things that move are that label (up to `TyEq`, as at λ) and that name
+(along `a[σ] ≡ a'[σ₂]`).  The codomain's value moves by `B`'s own
+`SoundEq` between the stages the two names extend. -/
+theorem sound_pair_eq_of {Γ : List Term} {A A' B B' a a' b b' : Term} {u : Bool}
     (hAA' : Γ ⊢ A ≡ A' : .sort u) (haa' : Γ ⊢ a ≡ a' : A)
-    (hB'ty : A' :: Γ ⊢ B' ≡ B' : .sort v)
-    (ihA : SoundEq Γ A A')
-    (iha : SoundEq Γ a a') (ihb : SoundEq Γ b b') (ihB : SoundEq (A :: Γ) B B')
-    {Δ : List Term} {σ ρ} (hAdm : Adm Δ Γ σ ρ)
-    {m : TShape} (H : Interp Δ Γ (.pair A B a b) σ ρ m) :
-    Interp Δ Γ (.pair A' B' a' b') σ ρ m := by
+    (ihA : SoundEq Γ A A') (iha : SoundEq Γ a a') (ihb : SoundEq Γ b b')
+    (ihB : SoundEq (A :: Γ) B B')
+    {Δ : List Term} {σ σ₂ ρ} (hAdm : Adm Δ Γ σ ρ) (hAdm₂ : Adm Δ Γ σ₂ ρ)
+    (W : Ctx.SubstEq Δ σ σ₂ Γ) {m : TShape} (H : Interp Δ Γ (.pair A B a b) σ ρ m) :
+    Interp Δ Γ (.pair A' B' a' b') σ₂ ρ m := by
   have hΔ := hAdm.ctx
-  have W := hAdm.stage
-  have hAσ : TyEq Δ (A.subst σ) (A'.subst σ) := ⟨u, hAA'.subst hΔ W⟩
-  have haσ : Δ ⊢ a.subst σ ≡ a'.subst σ : A.subst σ := haa'.subst hΔ W
+  have hA₀ := hAA'.hasType.1
+  have hAσ : TyEq Δ (A.subst σ) (A'.subst σ₂) := ⟨u, hAA'.subst' hΔ W⟩
+  have haσ : Δ ⊢ a.subst σ ≡ a'.subst σ₂ : A.subst σ := haa'.subst' hΔ W
   cases H with
   | bot => exact .bot
   | @pair _ _ _ _ n x y d c _ _ _ _ ha hb hA hd hslot hwp hcode hcty hle hAt hat
-  have hwp' : Shape.WF (n := n+1) Δ (.pair (A'.subst σ) (a'.subst σ) x y) :=
+  have hwp' : Shape.WF (n := n+1) Δ (.pair (A'.subst σ₂) (a'.subst σ₂) x y) :=
     ⟨hwp.1, hAσ.defeqDF (haσ.symm.trans haσ), hAσ.refl_r, hwp.2.2.2.1, hwp.2.2.2.2⟩
-  have W' : Ctx.SubstEq Δ (σ.cons (a.subst σ)) (σ.cons (a.subst σ)) (A :: Γ) :=
-    .cons W hAA'.hasType.1 hwp.2.1
-  have hAdm' : Adm Δ (A :: Γ) (σ.cons (a.subst σ)) (ρ.push x.T) :=
-    .cons hAdm W' W.wf hA hslot
-  -- the codomain's value, at the pair's own name moved along `a ≡ a'`
-  have hΓA' : ⊢ (A' :: Γ) := ⟨W.wf, _, hAA'.hasType.2⟩
-  have hcode' : Interp Δ (A' :: Γ) B' (σ.cons (a.subst σ)) (ρ.push x.T) c :=
-    ((ihB hAdm').1 hcode).ctx hΓA' (.defeqHead W.wf hAA') Lookup.cons_head
-  have hcode'' : Interp Δ (A' :: Γ) B' (σ.cons (a'.subst σ)) (ρ.push x.T) c := by
-    refine hB'ty.stage hΓA' hΔ ?_ hcode'
-    exact .cons (σ := σ.cons (a.subst σ)) (σ' := σ.cons (a'.subst σ)) W hAA'.hasType.2
-      (hAσ.defeqDF haσ)
-  refine .pair ((iha hAdm).1 ha) ((ihb hAdm).1 hb) ((ihA hAdm).1 hA) hd ?_ hwp' hcode'' hcty ?_
+  -- the codomain's value, moved along `a[σ] ≡ a'[σ₂]` and then to `A' :: Γ`
+  have hcode' := (ihB (hAdm.cons_slot hA₀ hwp.2.1 hA hslot)
+    (hAdm₂.cons_slot₂ hA₀ W ihA.stage hAdm haσ hA hslot) (.cons W hA₀ haσ)).1 hcode
+  refine .pair ((iha hAdm hAdm₂ W).1 ha) ((ihb hAdm hAdm₂ W).1 hb) ((ihA hAdm hAdm₂ W).1 hA) hd
+    ((hslot.defeq hΔ haσ).conv hAσ.symm) hwp'
+    (hcode'.ctx ⟨W.wf, _, hAA'.hasType.2⟩ (.defeqHead W.wf hAA') Lookup.cons_head) hcty ?_
     ⟨u, hAA'.hasType.2⟩ (hAA'.defeqDF haa'.hasType.2)
-  · exact (hslot.defeq hΔ haσ).conv hAσ.symm
   refine hle.trans hΔ (TShape.LE.T.2 ?_)
   show Shape.LE (n := n+1) Δ (.pair ..) (.pair ..)
   exact ⟨.refl hwp.2.2.2.1, .refl hwp.2.2.2.2, hwp.1, hAσ, haσ⟩
 
 /-- The `SoundEq` half of `pairDF`. -/
-theorem sound_pair_eq {Γ : List Term} {A A' B B' a a' b b' : Term} {u v : Bool}
+theorem sound_pair_eq {Γ : List Term} {A A' B B' a a' b b' : Term} {u : Bool}
     (hAA' : Γ ⊢ A ≡ A' : .sort u) (haa' : Γ ⊢ a ≡ a' : A)
-    (hBty : A :: Γ ⊢ B ≡ B : .sort v) (hB'ty : A' :: Γ ⊢ B' ≡ B' : .sort v)
-    (ihA : SoundEq Γ A A')
-    (iha : SoundEq Γ a a') (ihb : SoundEq Γ b b')
+    (ihA : SoundEq Γ A A') (iha : SoundEq Γ a a') (ihb : SoundEq Γ b b')
     (ihB : SoundEq (A :: Γ) B B') (ihB' : SoundEq (A' :: Γ) B B') :
-    SoundEq Γ (.pair A B a b) (.pair A' B' a' b') := by
-  intro Δ σ ρ hAdm m
-  exact ⟨sound_pair_eq_of hAA' haa' hB'ty ihA iha ihb ihB hAdm,
-    sound_pair_eq_of hAA'.symm (hAA'.defeqDF haa'.symm) hBty
-      ihA.symm iha.symm ihb.symm ihB'.symm hAdm⟩
+    SoundEq Γ (.pair A B a b) (.pair A' B' a' b') := fun _ _ _ _ hAdm hAdm₂ W _ =>
+  ⟨sound_pair_eq_of hAA' haa' ihA iha ihb ihB hAdm hAdm₂ W,
+    sound_pair_eq_of hAA'.symm (hAA'.defeqDF haa'.symm) ihA.symm iha.symm ihb.symm ihB'.symm
+      hAdm₂ hAdm (W.symm hAdm.ctx)⟩
 
 /-! ## The second projection
 
@@ -2047,32 +1783,21 @@ the Σ's domain.  That is what the typed approximant gives: the Σ-shape's
 graph labels are all `≡ A[σ]`, and a lookup that reaches a non-`⊥` output
 went through one of them.
 
-`sound_graph_lookup` is `sound_beta_lookup` for a codomain graph, Π's or
-Σ's: every lookup in it at a label of the domain's type is an approximant
-of the codomain at that label, each entry moved there by `IsDefEq.stage`
-along its own label equation and the joins by the codomain's
-directedness. -/
-theorem sound_graph_lookup {Γ Δ : List Term} {A B : Term} {σ ρ} {u : Bool}
-    (hΓA : ⊢ (A :: Γ)) (hA : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B : .sort v)
-    (hΔ : ⊢ Δ) (W : Ctx.SubstEq Δ σ σ Γ)
+`sound_graph_lookup` is `graph_lookup` for a codomain graph, Π's or Σ's:
+every lookup in it at a label of the domain's type is an approximant of
+the codomain at that label, once the label's saturation enlarges the input
+to a slot. -/
+theorem sound_graph_lookup {Γ Δ : List Term} {A B a : Term} {σ ρ} {u : Bool}
+    (hAdm : Adm Δ Γ σ ρ) (hA : Γ ⊢ A : .sort u) (hdir : SoundDir (A :: Γ) B)
     {n} {g : ShapeFun n}
     (hbody : ∀ e ∈ g, Interp Δ (A :: Γ) B (σ.cons e.tm) (ρ.push e.inp.T) e.out.T)
-    {ty tm : Term} {x : TShape} (hx : TShape.WF Δ x) (hwρ : Valuation.WF Δ Γ ρ)
-    (hq : Δ ⊢ tm : ty) (hty : TyEq Δ ty (A.subst σ)) {c : TShape}
-    (hc : TEvaluates Δ g ty tm x c) :
-    Interp Δ (A :: Γ) B (σ.cons tm) (ρ.push x) c := by
-  have hdir := (IsDefEq.dir hΓA hB).1
-  have Wtm : Ctx.SubstEq Δ (σ.cons tm) (σ.cons tm) (A :: Γ) := .cons W hA (hty.defeqDF hq)
-  induction hc with
-  | bot => exact .bot
-  | @entry ej hej hlabj hin =>
-    obtain ⟨_, htmj⟩ := hlabj
-    have Wcons : Ctx.SubstEq Δ (σ.cons ej.tm) (σ.cons tm) (A :: Γ) :=
-      .cons W hA (hty.defeqDF htmj)
-    exact Interp.mono_val hΔ (Valuation.LE.push.2 ⟨Valuation.LE.refl hwρ, hin⟩)
-      (IsDefEq.stage hΓA hB hΔ Wcons (hbody ej hej))
-  | lower hle' _ ih => exact ih.mono hΔ hle'
-  | join _ _ _ ih₁ ih₂ => exact (hdir.join hΔ Wtm (hwρ.push hx) ih₁ ih₂).2
+    (hadom : SoundTy Γ a A) {x : TShape} (hx : Interp Δ Γ a σ ρ x)
+    {ty : Term} (hq : Δ ⊢ a.subst σ : ty) (hty : TyEq Δ ty (A.subst σ)) {c : TShape}
+    (hc : TEvaluates Δ g ty (a.subst σ) x c) :
+    ∃ x', Interp Δ Γ a σ ρ x' ∧ Interp Δ (A :: Γ) B (σ.cons (a.subst σ)) (ρ.push x') c := by
+  obtain ⟨x', d, hx', hxle, hd, hxn, hdc⟩ := hadom hAdm hx
+  exact ⟨x', hx', graph_lookup hAdm hA hd hdc hdir hbody hxn hq hty (hc.mono_inp hAdm.ctx hxle)⟩
+
 
 /-- Directedness of an instantiation, from the two terms' own.
 
@@ -2083,29 +1808,25 @@ lookup's `join` rule lands on two approximants of `b[a]`) and at
 `Y_unfold`. -/
 theorem dir_inst {Γ Δ : List Term} {A a b B : Term} {u : Bool} {σ ρ}
     (hA : Γ ⊢ A : .sort u) (ha : Γ ⊢ a : A) (hb : A :: Γ ⊢ b : B)
-    (hPb : b.Pinned (A :: Γ)) (hAdm : Adm Δ Γ σ ρ) (hΓ : ⊢ Γ) (hadom : SoundTy Γ a A)
-    -- `SoundDir` is out of reach here: `Interp.inst` needs `Subst.Saturates`,
-    -- which needs `Adm` at the stage, and `SoundDir` offers only
-    -- `Valuation.WF` at an arbitrary one.  So this is `SoundDir`'s body at
-    -- the one stage we have.
+    (hAdm : Adm Δ Γ σ ρ) (hadom : SoundTy Γ a A) (iha : DirAt Γ a) (ihb : DirAt (A :: Γ) b)
     ⦃m₁ m₂⦄ (h₁ : Interp Δ Γ (b.inst a) σ ρ m₁) (h₂ : Interp Δ Γ (b.inst a) σ ρ m₂) :
     ∃ s, s.WF Δ ∧ Interp Δ Γ (b.inst a) σ ρ s ∧ m₁.LE Δ s ∧ m₂.LE Δ s := by
   have hΔ := hAdm.ctx
   have W := hAdm.stage
-  have iha := (ha.dir hΓ).1
-  have ihb := (hb.dir (show ⊢ (A :: Γ) from ⟨hΓ, _, hA⟩)).1
   have hwρ : ρ.WF Δ Γ := hAdm.wf
   have hinst {m : TShape} : Interp Δ Γ (b.inst a) σ ρ m ↔
       ∃ x, Interp Δ (A :: Γ) b ((Subst.one a).comp σ) (ρ.push x) m ∧ Interp Δ Γ a σ ρ x :=
-    Interp.inst hΔ W.wf hA ha hb hPb W hAdm hadom hwρ
+    Interp.inst hΔ W.wf hA ha hb W hAdm iha hwρ
   obtain ⟨x₁, hb₁, hx₁⟩ := hinst.1 h₁
   obtain ⟨x₂, hb₂, hx₂⟩ := hinst.1 h₂
-  obtain ⟨x, hwx, hx, hxle₁, hxle₂⟩ := iha hΔ W hwρ hx₁ hx₂
-  have W' : Ctx.SubstEq Δ ((Subst.one a).comp σ) ((Subst.one a).comp σ) (A :: Γ) := by
-    rw [Subst.one_comp]; exact .cons W hA (ha.subst hΔ W)
-  have hb₁' := hb₁.mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, hxle₁⟩)
-  have hb₂' := hb₂.mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, hxle₂⟩)
-  obtain ⟨s, hws, hs, hs₁, hs₂⟩ := ihb hΔ W' (hwρ.push hwx) hb₁' hb₂'
+  -- one slot above both, saturated so that the extended stage is admissible
+  obtain ⟨x₀, _, hx₀, hxle₁, hxle₂⟩ := iha hAdm hx₁ hx₂
+  obtain ⟨x, d, hx, hx₀x, hd, hxn, hdc⟩ := hadom hAdm hx₀
+  have hAdm' : Adm Δ (A :: Γ) ((Subst.one a).comp σ) (ρ.push x) := by
+    rw [Subst.one_comp]; exact hAdm.cons_slot hA (ha.subst hΔ W) hd ⟨hxn, hdc⟩
+  have hb₁' := hb₁.mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, hxle₁.trans hΔ hx₀x⟩)
+  have hb₂' := hb₂.mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, hxle₂.trans hΔ hx₀x⟩)
+  obtain ⟨s, hws, hs, hs₁, hs₂⟩ := ihb hAdm' hb₁' hb₂'
   exact ⟨s, hws, hinst.2 ⟨x, hs, hx⟩, hs₁, hs₂⟩
 
 /-! ## The type of an application
@@ -2154,13 +1875,6 @@ theorem Interp.lam_label_ty {Γ Δ : List Term} {f A B : Term} {σ ρ}
   obtain ⟨hPi, _, _⟩ := hle.forallE_decomp hΔ hwf (.refl hwf.2.2.2.1)
   exact hdom.trans hPi.1
 
-/-- `Term.Pinned`'s `app` condition, from the function's own typing: the
-λ-shape's label is the Π's domain, and the argument is typed there. -/
-theorem PinApp.of_sound {Γ : List Term} {A B f a : Term}
-    (hf : SoundTy Γ f (.forallE A B)) (ha : Γ ⊢ a : A) : PinApp Γ f a := by
-  intro Δ σ ρ n A' g hAdm hF
-  exact .of_typed ha (hF.lam_label_ty hAdm hf)
-
 /-- **Saturation at an application.**  The function's own saturation
 gives a λ-approximant whose entries' *outputs* are hereditarily typed at
 the codomain read there — `Named`'s second Π condition, and the reason it
@@ -2168,14 +1882,11 @@ is there — so the lookup's value is below one that is, the `lower` rule
 being why this is up to the order and the `join` rule why the codes have
 to join (`TShape.Named.join`, `dir_inst`). -/
 theorem sound_app_dom {Γ : List Term} {A B f a : Term} {u v : Bool}
-    (hPB : B.Pinned (A :: Γ))
     (hΓ : ⊢ Γ) (hA : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B : .sort v) (ha : Γ ⊢ a : A)
     (hadom : SoundTy Γ a A) (hft : Γ ⊢ f : .forallE A B) (hfty : SoundTy Γ f (.forallE A B))
-    (hBaty : SoundTy Γ (B.inst a) (.sort v)) :
+    (hBaty : SoundTy Γ (B.inst a) (.sort v))
+    (hadir : DirAt Γ a) (hBdir : SoundDir (A :: Γ) B) :
     SoundTy Γ (.app f a) (B.inst a) := by
-  have hadir := (ha.dir hΓ).1
-  have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hA⟩
-  have hBdir := (hB.dir hΓA).1
   intro Δ σ ρ hAdm m hm
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -2218,10 +1929,10 @@ theorem sound_app_dom {Γ : List Term} {A B f a : Term} {u v : Bool}
   -- is an approximant of `B[a]`
   have toI {c : TShape} (hc : TEvaluates Δ fP (A.subst σ) (a.subst σ) x c) :
       Interp Δ Γ (B.inst a) σ ρ c := by
-    refine (Interp.inst (A := A) (b := B) hΔ hΓ hA ha hB hPB W hAdm hadom hwρ).2 ⟨x, ?_, hx⟩
-    rw [Subst.one_comp]
-    refine sound_graph_lookup hΓA hA hB hΔ W hbodyc hx.wf hwρ haσ (TyEq.refl hAσ) ?_
-    exact hc.trans hΔ fun e he => (hcovc e he).retype hPiLab.1
+    obtain ⟨x', hx', hb⟩ := sound_graph_lookup hAdm hA hBdir hbodyc hadom hx haσ
+      (TyEq.refl hAσ) (hc.trans hΔ fun e he => (hcovc e he).retype hPiLab.1)
+    refine (Interp.inst (A := A) (b := B) hΔ hΓ hA ha hB W hAdm hadir hwρ).2 ⟨x', ?_, hx'⟩
+    rw [Subst.one_comp]; exact hb
   -- the λ-shape's own lookup is covered by the saturated one
   have hcovG : ∀ e ∈ g, TEvaluates Δ G A₁ e.tm e.inp.T e.out.T :=
     hFle.lam_decomp hΔ hwG (.refl hwG.2.2.1)
@@ -2280,7 +1991,8 @@ theorem sound_app_dom {Γ : List Term} {A B f a : Term} {u v : Bool}
       refine TEvaluates.compat hΔ ?_ hx.wf hv₁' hv₂'
       exact hwG.2.2.1.2.retype (TyEq.symm (TShape.LE.lam_dom hFle))
     -- and so do their codes, inside `B[a]`'s extension
-    obtain ⟨c, hwc, hIc, hlc₁, hlc₂⟩ := dir_inst (b := B) hA ha hB hPB hAdm hΓ hadom hI₁ hI₂
+    obtain ⟨c, hwc, hIc, hlc₁, hlc₂⟩ := dir_inst (b := B) hA ha hB hAdm hadom hadir hBdir.diag
+      hI₁ hI₂
     have hcty := hBaty.isType hAdm hIc
     have hj := TShape.le_join hΔ (hv₁'.wf hΔ hwout) (hv₂'.wf hΔ hwout) hcw
     refine ⟨w₁'.join w₂', c, .join hcw hv₁' hv₂', ?_, hIc, ?_⟩
@@ -2291,7 +2003,7 @@ theorem sound_app_dom {Γ : List Term} {A B f a : Term} {u v : Bool}
   have hA'' : TyEq Δ A₁ A'' := hA₁.trans (hF'.lam_label_ty hAdm hfty).symm
   have hwy' := hy'.wf hΔ hwout
   refine ⟨y', c, ?_, hle.trans hΔ hyle, hIc, hdc, hBaty.codeAt hAdm hIc⟩
-  exact .app hF' hx (hy'.label ⟨hA'', hA₁.symm.defeqDF haσ⟩) (.refl hwy') (hst.retype hA'')
+  exact .app hF' hx (hy'.label ⟨hA'', hA₁.symm.defeqDF haσ⟩) (.refl hwy') (hA''.defeqDF hst)
 
 /-- The `SoundEq` half of `appDF`: the same shape is read out of the same
 graph, at a query whose term has moved along `a ≡ a'`.  The query's *type*
@@ -2300,25 +2012,25 @@ is the λ-shape's label, so the equation has to be transported there, and
 theorem sound_app_eq_of {Γ : List Term} {A B f f' a a' : Term}
     (haa' : Γ ⊢ a ≡ a' : A) (hfty : SoundTy Γ f (.forallE A B))
     (ihf : SoundEq Γ f f') (iha : SoundEq Γ a a')
-    {Δ : List Term} {σ ρ} (hAdm : Adm Δ Γ σ ρ)
-    {m : TShape} (H : Interp Δ Γ (.app f a) σ ρ m) :
-    Interp Δ Γ (.app f' a') σ ρ m := by
+    {Δ : List Term} {σ σ₂ ρ} (hAdm : Adm Δ Γ σ ρ) (hAdm₂ : Adm Δ Γ σ₂ ρ)
+    (W : Ctx.SubstEq Δ σ σ₂ Γ) {m : TShape} (H : Interp Δ Γ (.app f a) σ ρ m) :
+    Interp Δ Γ (.app f' a') σ₂ ρ m := by
   have hΔ := hAdm.ctx
-  have W := hAdm.stage
+  have haσ := haa'.subst' hΔ W
   cases H with | bot => exact .bot | app hF hx hev hle hty
   have hA₁ := hF.lam_label_ty hAdm hfty
-  refine .app ((ihf hAdm).1 hF) ((iha hAdm).1 hx) ?_ hle (.of_typed haa'.hasType.2 hA₁)
-  exact hev.mono hΔ ⟨hA₁.refl_l, hA₁.symm.defeqDF (haa'.subst hΔ W)⟩ (.refl hx.wf)
+  refine .app ((ihf hAdm hAdm₂ W).1 hF) ((iha hAdm hAdm₂ W).1 hx) ?_ hle
+    (hA₁.symm.defeqDF haσ.hasType.2)
+  exact hev.mono hΔ ⟨hA₁.refl_l, hA₁.symm.defeqDF haσ⟩ (.refl hx.wf)
 
 /-- The `SoundEq` half of `appDF`. -/
 theorem sound_app_eq {Γ : List Term} {A B f f' a a' : Term}
     (hff' : Γ ⊢ f ≡ f' : .forallE A B) (haa' : Γ ⊢ a ≡ a' : A)
-    (hfty : SoundTy Γ f (.forallE A B))
-    (ihf : SoundEq Γ f f') (iha : SoundEq Γ a a') :
-    SoundEq Γ (.app f a) (.app f' a') := by
-  intro Δ σ ρ hAdm m
-  exact ⟨sound_app_eq_of haa' hfty ihf iha hAdm,
-    sound_app_eq_of haa'.symm (hfty.of_eq hff' ihf) ihf.symm iha.symm hAdm⟩
+    (hfty : SoundTy Γ f (.forallE A B)) (ihf : SoundEq Γ f f') (iha : SoundEq Γ a a') :
+    SoundEq Γ (.app f a) (.app f' a') := fun _ _ _ _ hAdm hAdm₂ W _ =>
+  ⟨sound_app_eq_of haa' hfty ihf iha hAdm hAdm₂ W,
+    sound_app_eq_of haa'.symm (hfty.of_eq hff' ihf.diag) ihf.symm iha.symm hAdm₂ hAdm
+      (W.symm hAdm.ctx)⟩
 
 /-- The Σ analogue of `Interp.lam_label_ty`: a typed approximant of a
 Σ-typed term is labelled by the syntactic domain. -/
@@ -2340,14 +2052,11 @@ theorem Interp.pair_label_ty {Γ Δ : List Term} {p A B : Term} {σ ρ}
 whose entries' outputs are hereditarily typed at the codomain read
 there, and the projection is a lookup in that graph. -/
 theorem sound_snd_dom {Γ : List Term} {A B p : Term} {u v : Bool}
-    (hPB : B.Pinned (A :: Γ))
     (hΓ : ⊢ Γ) (hA : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B : .sort v)
     (hfst : Γ ⊢ .fst p : A) (hfdom : SoundTy Γ (.fst p) A)
-    (hpty : SoundTy Γ p (.sigma A B)) (hBfd : SoundTy Γ (B.inst (.fst p)) (.sort v)) :
+    (hpty : SoundTy Γ p (.sigma A B)) (hBfd : SoundTy Γ (B.inst (.fst p)) (.sort v))
+    (hfdir : DirAt Γ (.fst p)) (hBdir : SoundDir (A :: Γ) B) :
     SoundTy Γ (.snd p) (B.inst (.fst p)) := by
-  have hfdir := (hfst.dir hΓ).1
-  have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hA⟩
-  have hBdir := (hB.dir hΓA).1
   intro Δ σ ρ hAdm m hm
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -2357,7 +2066,7 @@ theorem sound_snd_dom {Γ : List Term} {A B p : Term} {u v : Bool}
   cases hm with
   | bot =>
     exact ⟨.bot, .bot, .bot, TShape.bot_le' rfl, .bot, .bot (.bot (.bot .sort)), .bot⟩
-  | @snd _ _ _ _ _ n A₀ a₀ x y hp hlab hle hst
+  | @snd _ _ _ _ _ n A₀ a₀ x y hp hlab hle
   -- saturate the pair; its second component is the projection's
   obtain ⟨P', S, hP', hPle, hS, hNV, _⟩ := hpty hAdm hp
   have hSsg : S.IsSigma := by
@@ -2394,22 +2103,16 @@ theorem sound_snd_dom {Γ : List Term} {A B p : Term} {u v : Bool}
   have hdomy : TShape.Named Δ cc (Shape.T y') (Term.snd (p.subst σ)) := by
     simpa using hout _ (show _ ∈ _ by rw [← hps]; rfl)
   have hIc : Interp Δ Γ (B.inst (.fst p)) σ ρ cc := by
-    refine (Interp.inst (A := A) (b := B) hΔ hΓ hA hfst hB hPB W hAdm hfdom hwρ).2
-      ⟨Shape.T x', ?_, hx'I⟩
-    rw [Subst.one_comp]
-    refine sound_graph_lookup hΓA hA hB hΔ W hbodyc hx'w hwρ ?_ hSgLab.1 ?_
-    · exact hSgLab.1.symm.defeqDF hfσ
-    refine .label (A := A') (a := a₀') ⟨hSgLab.1.refl_l, ?_⟩ ?_
-    · exact (hA₀'.trans hSgLab.1.symm).defeqDF hlab'
-    exact hcode.trans hΔ hcovc
+    have hev : TEvaluates Δ gc A' ((Term.fst p).subst σ) x'.T cc := by
+      refine .label (A := A') (a := a₀') ⟨hSgLab.1.refl_l, ?_⟩ ?_
+      · exact (hA₀'.trans hSgLab.1.symm).defeqDF hlab'
+      exact hcode.trans hΔ hcovc
+    obtain ⟨x'', hx'', hb⟩ := sound_graph_lookup hAdm hA hBdir hbodyc hfdom hx'I
+      (hSgLab.1.symm.defeqDF hfσ) hSgLab.1 hev
+    refine (Interp.inst (A := A) (b := B) hΔ hΓ hA hfst hB W hAdm hfdir hwρ).2 ⟨x'', ?_, hx''⟩
+    rw [Subst.one_comp]; exact hb
   refine ⟨y'.T, cc, ?_, hle.trans hΔ hyle, hIc, hdomy, hBfd.codeAt hAdm hIc⟩
-  exact .snd hP' hlab' (.refl (TShape.WF.T.2 hwP.2.2.2.2)) (hst.retype (hA₀.trans hA₀'.symm))
-
-/-- The Σ twin: `Term.Pinned`'s `snd` condition, from the pair's typing. -/
-theorem PinSnd.of_sound {Γ : List Term} {A B p : Term}
-    (hp : SoundTy Γ p (.sigma A B)) (hfst : Γ ⊢ .fst p : A) : PinSnd Γ p := by
-  intro Δ σ ρ n A' a₀ x y hAdm hP
-  exact .of_typed hfst (hP.pair_label_ty hAdm hp)
+  exact .snd hP' hlab' (.refl (TShape.WF.T.2 hwP.2.2.2.2))
 
 /-- The `SoundEq` half of `sndDF`: the same shape is read out of the same
 graph, at a query whose term has moved along `fst p ≡ fst p'`.  As at
@@ -2418,25 +2121,23 @@ transported there by `Interp.pair_label_ty`. -/
 theorem sound_snd_eq_of {Γ : List Term} {A B p p' : Term} {u v : Bool}
     (hA : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B : .sort v) (hpp' : Γ ⊢ p ≡ p' : .sigma A B)
     (hpty : SoundTy Γ p (.sigma A B)) (ihp : SoundEq Γ p p')
-    {Δ : List Term} {σ ρ} (hAdm : Adm Δ Γ σ ρ)
-    {m : TShape} (H : Interp Δ Γ (.snd p) σ ρ m) :
-    Interp Δ Γ (.snd p') σ ρ m := by
-  have hΔ := hAdm.ctx
-  have W := hAdm.stage
-  cases H with | bot => exact .bot | snd hp hlab hle hty
+    {Δ : List Term} {σ σ₂ ρ} (hAdm : Adm Δ Γ σ ρ) (hAdm₂ : Adm Δ Γ σ₂ ρ)
+    (W : Ctx.SubstEq Δ σ σ₂ Γ) {m : TShape} (H : Interp Δ Γ (.snd p) σ ρ m) :
+    Interp Δ Γ (.snd p') σ₂ ρ m := by
+  cases H with | bot => exact .bot | snd hp hlab hle
   have hA₀ := hp.pair_label_ty hAdm hpty
-  refine .snd ((ihp hAdm).1 hp) ?_ hle (.of_typed (IsDefEq.fstDF hA hB hpp').hasType.2 hA₀)
+  refine .snd ((ihp hAdm hAdm₂ W).1 hp) ?_ hle
   -- the name now points at `fst p'`, along `fst p ≡ fst p'`
-  exact hlab.trans (hA₀.symm.defeqDF ((IsDefEq.fstDF hA hB hpp').subst hΔ W))
+  exact hlab.trans (hA₀.symm.defeqDF ((IsDefEq.fstDF hA hB hpp').subst' hAdm.ctx W))
 
 /-- The `SoundEq` half of `sndDF`. -/
 theorem sound_snd_eq {Γ : List Term} {A B p p' : Term} {u v : Bool}
     (hA : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B : .sort v) (hpp' : Γ ⊢ p ≡ p' : .sigma A B)
     (hpty : SoundTy Γ p (.sigma A B)) (ihp : SoundEq Γ p p') :
-    SoundEq Γ (.snd p) (.snd p') := by
-  intro Δ σ ρ hAdm m
-  exact ⟨sound_snd_eq_of hA hB hpp' hpty ihp hAdm,
-    sound_snd_eq_of hA hB hpp'.symm (hpty.of_eq hpp' ihp) ihp.symm hAdm⟩
+    SoundEq Γ (.snd p) (.snd p') := fun _ _ _ _ hAdm hAdm₂ W _ =>
+  ⟨sound_snd_eq_of hA hB hpp' hpty ihp hAdm hAdm₂ W,
+    sound_snd_eq_of hA hB hpp'.symm (hpty.of_eq hpp' ihp.diag) ihp.symm hAdm₂ hAdm
+      (W.symm hAdm.ctx)⟩
 
 /-! ## The identity type
 
@@ -2449,14 +2150,14 @@ depends on the stage, which `sound_atom`/`dir_atom` do not allow. -/
 /-- The two `id`-shapes of a congruence are order-equivalent: the clause
 compares their labels up to definitional equality, which is exactly what
 the premises give. -/
-theorem TShape.LE.id_of {Γ Δ : List Term} {σ} {A A' a a' b b' : Term} {u r : Bool}
-    (hΔ : ⊢ Δ) (W : Ctx.SubstEq Δ σ σ Γ)
+theorem TShape.LE.id_of {Γ Δ : List Term} {σ σ₂} {A A' a a' b b' : Term} {u r : Bool}
+    (hΔ : ⊢ Δ) (W : Ctx.SubstEq Δ σ σ₂ Γ)
     (hAA' : Γ ⊢ A ≡ A' : .sort u) (haa' : Γ ⊢ a ≡ a' : A) (hbb' : Γ ⊢ b ≡ b' : A) :
     (Shape.T (n := 1) (.id r (A.subst σ) (a.subst σ) (b.subst σ))).LE Δ
-      (Shape.T (n := 1) (.id r (A'.subst σ) (a'.subst σ) (b'.subst σ))) :=
-  T.2 ⟨rfl, ⟨u, hAA'.subst hΔ W⟩, haa'.subst hΔ W, hbb'.subst hΔ W⟩
+      (Shape.T (n := 1) (.id r (A'.subst σ₂) (a'.subst σ₂) (b'.subst σ₂))) :=
+  T.2 ⟨rfl, ⟨u, hAA'.subst' hΔ W⟩, haa'.subst' hΔ W, hbb'.subst' hΔ W⟩
 
-/-- Soundness for `idDF`.  Both directions of `SoundEq` are the same
+/-- Soundness for `idDF`.  Both directions of `SoundEqAt` are the same
 `LE.trans`, run on the mirrored premises. -/
 theorem sound_id {Γ : List Term} {A A' a a' b b' : Term} {u r : Bool}
     (hAA' : Γ ⊢ A ≡ A' : .sort u) (haa' : Γ ⊢ a ≡ a' : A) (hbb' : Γ ⊢ b ≡ b' : A) :
@@ -2465,9 +2166,8 @@ theorem sound_id {Γ : List Term} {A A' a a' b b' : Term} {u r : Bool}
   have haa'' : Γ ⊢ a' ≡ a : A' := hAA'.defeqDF haa'.symm
   have hbb'' : Γ ⊢ b' ≡ b : A' := hAA'.defeqDF hbb'.symm
   constructor
-  · intro Δ σ ρ hAdm m
+  · intro Δ σ σ₂ ρ hAdm hAdm₂ W m
     have hΔ := hAdm.ctx
-    have W := hAdm.stage
     constructor
     · intro h
       cases h with
@@ -2479,7 +2179,7 @@ theorem sound_id {Γ : List Term} {A A' a a' b b' : Term} {u r : Bool}
       cases h with
       | bot => exact .bot
       | id hle hAt hat hbt =>
-        exact .id (hle.trans hΔ (.id_of hΔ W hAA'' haa'' hbb''))
+        exact .id (hle.trans hΔ (.id_of hΔ (W.symm hΔ) hAA'' haa'' hbb''))
           ⟨u, hAA'.hasType.1⟩ haa'.hasType.1 hbb'.hasType.1
   · intro Δ σ ρ hAdm m h
     have hΔ := hAdm.ctx
@@ -2496,25 +2196,23 @@ the bound is the wrapper applied to the argument's bound, and
 `TShape.LE.succ_of` carries the order through.  `.refl a` carries nothing,
 so its approximants are `⊥` and the one `refl`-shape. -/
 
-/-- Soundness for `succDF`.  `SoundEq` is the argument's, clause by
+/-- Soundness for `succDF`.  `SoundEqAt` is the argument's, clause by
 clause; `SoundTy` needs the argument's shape to be a numeral, which is
 `TShape.HasType.isNumeral` applied to its own typing at `nat`. -/
 theorem sound_succ {Γ : List Term} {N N' : Term}
     (ihe : SoundEq Γ N N') (ihty : SoundTy Γ N .nat) :
     SoundEq Γ (.succ N) (.succ N') ∧ TypedAt Γ (.succ N) .nat := by
   constructor
-  · intro Δ σ ρ hAdm m
-    have hΔ := hAdm.ctx
-    have W := hAdm.stage
+  · intro Δ σ σ₂ ρ hAdm hAdm₂ W m
     constructor
     · intro h
       cases h with
       | bot => exact .bot
-      | succ hv hle => exact .succ ((ihe hAdm).1 hv) hle
+      | succ hv hle => exact .succ ((ihe hAdm hAdm₂ W).1 hv) hle
     · intro h
       cases h with
       | bot => exact .bot
-      | succ hv hle => exact .succ ((ihe hAdm).2 hv) hle
+      | succ hv hle => exact .succ ((ihe hAdm hAdm₂ W).2 hv) hle
   · intro Δ σ ρ hAdm m hm
     have hΔ := hAdm.ctx
     refine ⟨.nat, .nat', ?_⟩
@@ -2530,9 +2228,7 @@ theorem sound_refl {Γ : List Term} {A a a' : Term} {u r : Bool}
     (hid : Γ ⊢ .id r A a a : .sort r) :
     SoundEq Γ (.refl r a) (.refl r a') ∧ TypedAt Γ (.refl r a) (.id r A a a) := by
   constructor
-  · intro Δ σ ρ hAdm m
-    have hΔ := hAdm.ctx
-    have W := hAdm.stage
+  · intro Δ σ σ₂ ρ hAdm hAdm₂ W m
     constructor
     · intro h
       cases h with
@@ -2570,59 +2266,23 @@ theorem TShape.LE.zero_succ_absurd' {Δ : List Term} {n} {v : Shape n}
 
 /-! ## β
 
-The rule is padded with typings of both sides, so only `SoundEq` has
+The rule is padded with typings of both sides, so only `SoundEqAt` has
 content (intgrah's `of_typings` observation).
 
-`→` is the graph lookup unfolded: the function's λ-shape is covered by the
-rule's own graph, each of whose entries carries the body at the entry's
-label and input, and the entry's label is definitionally the argument, so
-`IsDefEq.stage` puts the body at the argument's stage and `Interp.inst`
-reads it as an approximant of `e[e']`.  The lookup's `join` rule lands on
-two of those, which is why `dir_inst` is needed.  No typing of the input the body is evaluated at the entry's own input.
+`→` is `graph_lookup` with the body as the family: the function's
+λ-shape is covered by the rule's own graph, so the lookup lands on an
+approximant of the body at the argument's stage, which `Interp.inst` reads
+as an approximant of `e[e']`.
 
 `←` builds the one-entry λ-shape `[(A[σ], e'[σ], x, m)]` and looks `m` up
 in it.  The input is typed because `SoundTy e' A` types *every*
 approximant of `e'`, so nothing has to be enlarged. -/
 
-/-- Every lookup in a λ-shape of `lam A e`, at the argument's label, is an
-approximant of `e[e']`.  The `→` half of β, with the graph as a
-parameter so that the induction on the lookup has something to name. -/
-theorem sound_beta_lookup {Γ Δ : List Term} {A B e e' : Term} {σ ρ} {u : Bool}
-    (hΓA : ⊢ (A :: Γ)) (hA : Γ ⊢ A : .sort u) (hbe : A :: Γ ⊢ e : B)
-    (hΔ : ⊢ Δ) (W : Ctx.SubstEq Δ σ σ Γ)
-    {n} {g : ShapeFun n} (hwf : Shape.WF (n := n+1) Δ (.lam (A.subst σ) g))
-    (hbody : ∀ e₀ ∈ g, Interp Δ (A :: Γ) e (σ.cons e₀.tm) (ρ.push e₀.inp.T) e₀.out.T)
-    {x : TShape} (hx : Interp Δ Γ e' σ ρ x)
-    (hdir : ∀ {{m₁ m₂}}, Interp Δ Γ (e.inst e') σ ρ m₁ → Interp Δ Γ (e.inst e') σ ρ m₂ →
-      ∃ s, s.WF Δ ∧ Interp Δ Γ (e.inst e') σ ρ s ∧
-        m₁.LE Δ s ∧ m₂.LE Δ s)
-    (hinst : ∀ {m : TShape}, Interp Δ Γ (e.inst e') σ ρ m ↔
-      ∃ x, Interp Δ (A :: Γ) e ((Subst.one e').comp σ) (ρ.push x) m ∧ Interp Δ Γ e' σ ρ x)
-    {c : TShape} (hc : TEvaluates Δ g (A.subst σ) (e'.subst σ) x c) :
-    Interp Δ Γ (e.inst e') σ ρ c := by
-  induction hc with
-  | bot => exact .bot
-  | @entry ej hej hlab hin =>
-    have hwe := hwf.2.2.1.1 ej hej
-    obtain ⟨⟨_, hty⟩, htm⟩ := hlab
-    have Wcons : Ctx.SubstEq Δ (σ.cons ej.tm) (σ.cons (e'.subst σ)) (A :: Γ) :=
-      .cons W hA (hty.defeqDF htm)
-    refine hinst.2 ⟨ej.inp.T, ?_, hx.mono hΔ hin⟩
-    rw [Subst.one_comp]
-    exact hbe.stage hΓA hΔ Wcons (hbody ej hej)
-  | lower hle' _ ih => exact ih.mono hΔ hle'
-  | join _ _ _ ih₁ ih₂
-  obtain ⟨s, hws, hs, hle₁, hle₂⟩ := hdir ih₁ ih₂
-  exact hs.mono hΔ (TShape.join_le hΔ hle₁ hle₂)
-
 theorem sound_beta {Γ : List Term} {A B e e' : Term} {u : Bool}
-    (hPe : e.Pinned (A :: Γ))
     (hΓ : ⊢ Γ) (hA : Γ ⊢ A : .sort u) (hbe : A :: Γ ⊢ e : B) (he' : Γ ⊢ e' : A)
-    (ihA : SoundTy Γ A (.sort u)) (ihe'dom : SoundTy Γ e' A) :
-    SoundEq Γ (.app (.lam A e) e') (e.inst e') := by
-  have ihe'dir := (he'.dir hΓ).1
-  have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hA⟩
-  have ihedir := (hbe.dir hΓA).1
+    (ihA : SoundTy Γ A (.sort u)) (ihe'dom : SoundTy Γ e' A)
+    (ihedir : SoundDir (A :: Γ) e) (ihe'dir : DirAt Γ e') :
+    SoundEqAt Γ (.app (.lam A e) e') (e.inst e') := by
   intro Δ σ ρ hAdm m
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -2631,16 +2291,18 @@ theorem sound_beta {Γ : List Term} {A B e e' : Term} {u : Bool}
   have he'σ : Δ ⊢ e'.subst σ : A.subst σ := he'.subst hΔ W
   have hinst {m : TShape} : Interp Δ Γ (e.inst e') σ ρ m ↔
       ∃ x, Interp Δ (A :: Γ) e ((Subst.one e').comp σ) (ρ.push x) m ∧ Interp Δ Γ e' σ ρ x :=
-    Interp.inst hΔ hΓ hA he' hbe hPe W hAdm ihe'dom hwρ
-  have hdir := dir_inst (b := e) hA he' hbe hPe hAdm hΓ ihe'dom
+    Interp.inst hΔ hΓ hA he' hbe W hAdm ihe'dir hwρ
   constructor
   · intro h
     cases h with | bot => exact .bot | app hF hx hev hle
-    cases hF with | lam hAint hd hwf _ hbody hlelam
+    cases hF with | lam hAint hd _ hwf _ hbody hlelam
     -- the function's λ-shape is covered by the rule's own graph, and
     -- the order makes its label the domain, so the lookup moves there
     have hev' := (hev.trans hΔ (hlelam.lam_decomp hΔ hwf (.refl hwf.2.2.1))).retype hlelam.lam_dom
-    exact (sound_beta_lookup hΓA hA hbe hΔ W hwf hbody hx hdir hinst hev').mono hΔ hle
+    obtain ⟨x', hx', hb⟩ :=
+      sound_graph_lookup hAdm hA ihedir hbody ihe'dom hx he'σ (TyEq.refl hAσ) hev'
+    refine (hinst.2 ⟨_, ?_, hx'⟩).mono hΔ hle
+    rw [Subst.one_comp]; exact hb
   intro h
   obtain ⟨n, s⟩ := m
   by_cases hb : s.IsBot
@@ -2662,13 +2324,13 @@ theorem sound_beta {Γ : List Term} {A B e e' : Term} {u : Bool}
     · intro e₀ he₀; cases he₀ with | head => exact hnb | tail _ h => cases h
     · intro e₀ he₀
       cases he₀ with | head => exact ⟨⟨u, hAσ⟩, he'σ, hwx, hws⟩ | tail _ h => cases h
-    · intro e₀ he₀ e₁ he₁ Θ τ hΘ Wτ _ _
+    · intro e₀ he₀ e₁ he₁ _ _
       cases he₀ with | tail _ h => cases h | head
       cases he₁ with | tail _ h => cases h | head
-      exact (hws.subst hΘ Wτ).coherent
+      exact hws.coherent
   have hlam : Interp Δ Γ (.lam A e) σ ρ
       (Shape.T (n := k+1) (.lam (A.subst σ) [⟨e'.subst σ, x.2.lift k, s.lift k⟩])) := by
-    refine .lam hd (ihA.isType hAdm hd) hwg ?_ ?_ (.refl hwg) ⟨u, hA⟩
+    refine .lam hd (ihA.isType hAdm hd) (ihA.codeAt hAdm hd) hwg ?_ ?_ (.refl hwg) ⟨u, hA⟩
     · intro e₀ he₀
       cases he₀ with | head => exact hNV.lift_subject hΔ hkx | tail _ h => cases h
     · intro e₀ he₀
@@ -2678,20 +2340,20 @@ theorem sound_beta {Γ : List Term} {A B e e' : Term} {u : Bool}
       rw [← Subst.one_comp]; exact hbody
   refine .app hlam (hx.lift hΔ hkx) ?_ (.le_lift (m := ⟨n, s⟩) hΔ hkn h.wf) ?_
   · exact .entry ⟨e'.subst σ, x.2.lift k, s.lift k⟩ (.head _) (.refl hAσ he'σ) (.refl hwx)
-  exact .of_typed he' (.refl hAσ)
+  exact he'σ
 
 /-! ## The remaining computation rules
 
 `natCase` on a numeral, and the fixed point's unfolding.  Each is padded
-with typings of both sides, so only `SoundEq` has content, and in each the
+with typings of both sides, so only `SoundEqAt` has content, and in each the
 two `Interp` rules line up on the nose: the mismatched pairs are ruled out
 because `zero` and a `succ`-shape have no order between them, and the
-matching pair is the rule's own premise, modulo the stage move that the
-label term forces. -/
+matching pair is the rule's own premise, modulo moving the substitution
+along the equation that the label term forces. -/
 
 /-- `natCase C zero a b` and `a`. -/
 theorem sound_natCase_zero {Γ : List Term} {C a b : Term} :
-    SoundEq Γ (.natCase C .zero a b) a := by
+    SoundEqAt Γ (.natCase C .zero a b) a := by
   intro Δ σ ρ hAdm m
   refine ⟨fun h => ?_, fun h => ?_⟩
   · cases h with
@@ -2703,11 +2365,10 @@ theorem sound_natCase_zero {Γ : List Term} {C a b : Term} :
 
 /-- `natCase C (succ n) a b` and `b[n]`. -/
 theorem sound_natCase_succ {Γ : List Term} {C a b n : Term}
-    (hPb : b.Pinned (.nat :: Γ))
-    (hΓ : ⊢ Γ) (hn : Γ ⊢ n : .nat) (hb : .nat :: Γ ⊢ b : B) (ihndom : SoundTy Γ n .nat) :
-    SoundEq Γ (.natCase C (.succ n) a b) (b.inst n) := by
-  have ihndir := (hn.dir hΓ).1
-  have hΓN : ⊢ (.nat :: Γ) := ⟨hΓ, _, .nat⟩
+    (hΓ : ⊢ Γ) (hn : Γ ⊢ n : .nat) (hb : .nat :: Γ ⊢ b : B)
+    (hMty : TypedAt Γ (.succ n) .nat) (ihndir : DirAt Γ n)
+    (ihbdir : StageInv (.nat :: Γ) b) :
+    SoundEqAt Γ (.natCase C (.succ n) a b) (b.inst n) := by
   intro Δ σ ρ hAdm m
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -2715,32 +2376,35 @@ theorem sound_natCase_succ {Γ : List Term} {C a b n : Term}
   have hnσ : Δ ⊢ n.subst σ : .nat := hn.subst hΔ W
   have hinst {m : TShape} : Interp Δ Γ (b.inst n) σ ρ m ↔
       ∃ x, Interp Δ (.nat :: Γ) b ((Subst.one n).comp σ) (ρ.push x) m ∧ Interp Δ Γ n σ ρ x :=
-    Interp.inst hΔ hΓ .nat hn hb hPb W hAdm ihndom hwρ
+    Interp.inst hΔ hΓ .nat hn hb W hAdm ihndir hwρ
   refine ⟨fun h => ?_, fun h => ?_⟩
   · cases h with
     | bot => exact .bot
     | natCase_zero hM => cases hM with | succ _ hle => cases hle.zero_succ_absurd'
-    | natCase_succ hM heq hbody
+    | natCase_succ hM heq hsl hbody
     -- the two labels for the binder are one, by `succ` injectivity
     have ht : Δ ⊢ n.subst σ ≡ _ : .nat := heq.succ_inj hΔ
+    -- move the body's stage first, where the slot is the predecessor
+    have hbody' := ihbdir (hAdm.cons_pred ht.hasType.2 hsl)
+      (hAdm.cons_pred hnσ (hMty.pred_slot hAdm hM))
+      (.cons (σ := σ.cons _) (σ' := σ.cons _) W .nat ht.symm) hbody
     cases hM with | succ hv hle
-    refine hinst.2 ⟨_, ?_, hv.mono hΔ (hle.succ_decomp hΔ)⟩
+    refine hinst.2 ⟨_, ?_, hv⟩
     rw [Subst.one_comp]
-    refine hb.stage hΓN hΔ ?_ hbody
-    exact .cons W .nat ht.symm
+    exact hbody'.mono_val hΔ (Valuation.LE.push.2 ⟨.refl hAdm.wf, hle.succ_decomp hΔ⟩)
   · obtain ⟨x, hbody, hx⟩ := hinst.1 h
     obtain ⟨k, v⟩ := x
-    refine .natCase_succ (.succ hx (.refl hx.wf)) (.succDF hnσ) ?_ (.succDF hn)
+    refine .natCase_succ (.succ hx (.refl hx.wf)) (.succDF hnσ)
+      (hMty.pred_slot hAdm (.succ hx (.refl hx.wf))) ?_ (.succDF hn)
     rw [← Subst.one_comp]; exact hbody
 
 /-- `Y A b` and its unfolding `b[Y A b]`: the fixed point's rule *is* the
 instantiation, so both directions are `Interp.inst` at the tower below. -/
 theorem sound_Y_unfold {Γ : List Term} {A b : Term} {u : Bool} (hΓ : ⊢ Γ)
-    (hPb : b.Pinned (A :: Γ))
     (hA : Γ ⊢ A : .sort u) (hb : A :: Γ ⊢ b : A.lift)
-    (hY : Γ ⊢ .Y A b : A) (ihAty : SoundTy Γ A (.sort u)) (ihYdom : SoundTy Γ (.Y A b) A) :
-    SoundEq Γ (.Y A b) (b.inst (.Y A b)) := by
-  have ihYdir := (hY.dir hΓ).1
+    (hY : Γ ⊢ .Y A b : A) (ihAty : SoundTy Γ A (.sort u)) (ihYdom : SoundTy Γ (.Y A b) A)
+    (ihYdir : DirAt Γ (.Y A b)) :
+    SoundEqAt Γ (.Y A b) (b.inst (.Y A b)) := by
   intro Δ σ ρ hAdm m
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -2748,7 +2412,7 @@ theorem sound_Y_unfold {Γ : List Term} {A b : Term} {u : Bool} (hΓ : ⊢ Γ)
   have hinst {m : TShape} : Interp Δ Γ (b.inst (.Y A b)) σ ρ m ↔
       ∃ x, Interp Δ (A :: Γ) b ((Subst.one (.Y A b)).comp σ) (ρ.push x) m ∧
         Interp Δ Γ (.Y A b) σ ρ x :=
-    Interp.inst hΔ hΓ hA hY hb hPb W hAdm ihYdom hwρ
+    Interp.inst hΔ hΓ hA hY hb W hAdm ihYdir hwρ
   refine ⟨fun h => ?_, fun h => ?_⟩
   · cases h with | bot => exact .bot | Y hx hA' hdty _ hbody
     refine hinst.2 ⟨_, ?_, hx⟩
@@ -2765,49 +2429,35 @@ theorem sound_Y_unfold {Γ : List Term} {A b : Term} {u : Bool} (hΓ : ⊢ Γ)
 
 The two branches are the two premises', and the only work is at `succ`:
 the body lives at the stage extended by the label term `t` and at the slot
-`v`, so the body's `SoundEq` needs `(σ.cons t)` to be a substitution into
-`nat :: Γ` — which `succ_regular` gives, `t` being a `succ`'s argument —
-and needs the slot to be **admissible**, i.e. typed at `nat`.  Nothing in
-`Interp.natCase_succ` says so; what does is `SoundTy M nat`, through
-`HasType.isNumeral`: the shape `succ v` is typed at an approximant of
-`⟦nat⟧`, hence a numeral, hence so is `v`. -/
+`v`, so the body's `SoundEqAt` needs `(σ.cons t)` to be a substitution into
+`nat :: Γ` (which `succ_regular` gives, `t` being a `succ`'s argument)
+and needs the slot to be **admissible**, i.e. typed at `nat`, which is
+the clause's own slot premise. -/
 theorem sound_natCase_of {Γ : List Term} {C C' M M' a a' b b' : Term}
     (hMM' : Γ ⊢ M ≡ M' : .nat)
-    (ihM : SoundEq Γ M M') (ihMty : SoundTy Γ M .nat)
-    (iha : SoundEq Γ a a') (ihb : SoundEq (.nat :: Γ) b b')
-    {Δ : List Term} {σ ρ} (hAdm : Adm Δ Γ σ ρ)
-    {m : TShape} (H : Interp Δ Γ (.natCase C M a b) σ ρ m) :
-    Interp Δ Γ (.natCase C' M' a' b') σ ρ m := by
-  have hΔ := hAdm.ctx
-  have W := hAdm.stage
+    (ihM : SoundEq Γ M M') (iha : SoundEq Γ a a') (ihb : SoundEq (.nat :: Γ) b b')
+    {Δ : List Term} {σ σ₂ ρ} (hAdm : Adm Δ Γ σ ρ) (hAdm₂ : Adm Δ Γ σ₂ ρ)
+    (W : Ctx.SubstEq Δ σ σ₂ Γ) {m : TShape} (H : Interp Δ Γ (.natCase C M a b) σ ρ m) :
+    Interp Δ Γ (.natCase C' M' a' b') σ₂ ρ m := by
+  have hMσ := (hMM'.subst' hAdm.ctx W).symm
   cases H with
   | bot => exact .bot
   | natCase_zero hM hz ha hMt =>
-    exact .natCase_zero ((ihM hAdm).1 hM) ((hMM'.subst hΔ W).symm.trans hz)
-      ((iha hAdm).1 ha) hMM'.hasType.2
-  | @natCase_succ _ _ _ _ _ _ _ _ n v t hM heq hbody hMt
+    exact .natCase_zero ((ihM hAdm hAdm₂ W).1 hM) (hMσ.trans hz)
+      ((iha hAdm hAdm₂ W).1 ha) hMM'.hasType.2
+  | @natCase_succ _ _ _ _ _ _ _ _ n v t hM heq hsl hbody hMt
   -- the label term is a numeral's argument, so it is typed
   have ht : Δ ⊢ t : .nat := heq.succ_regular (.inr rfl)
-  -- and the slot is typed at `nat`, because `M`'s shape is
-  obtain ⟨c, hc, hty⟩ := ihMty.approx hAdm hM
-  have hvnat : v.T.HasType Δ .nat :=
-    (hty.isNumeral hΔ hc.le_nat).pred.hasType
-  have Wcons : Ctx.SubstEq Δ (σ.cons t) (σ.cons t) (.nat :: Γ) := .cons W .nat ht
-  have hAdm' : Adm Δ (.nat :: Γ) (σ.cons t) (ρ.push v.T) := by
-    refine .cons hAdm Wcons W.wf .nat' ⟨.base id hvnat ?_, .refl .nat⟩
-    exact hvnat.wf.1.numeral_mem (hty.isNumeral hΔ hc.le_nat).pred
-  exact .natCase_succ ((ihM hAdm).1 hM) ((hMM'.subst hΔ W).symm.trans heq)
-    ((ihb hAdm').1 hbody) hMM'.hasType.2
+  exact .natCase_succ ((ihM hAdm hAdm₂ W).1 hM) (hMσ.trans heq) hsl
+    ((ihb (hAdm.cons_pred ht hsl) (hAdm₂.cons_pred ht hsl) (.cons W .nat ht)).1 hbody)
+    hMM'.hasType.2
 
 /-- The `SoundEq` half of `natCaseDF`. -/
-theorem sound_natCase {Γ : List Term} {C C' M M' a a' b b' : Term}
-    (hMM' : Γ ⊢ M ≡ M' : .nat)
-    (ihM : SoundEq Γ M M') (ihMty : SoundTy Γ M .nat)
-    (iha : SoundEq Γ a a') (ihb : SoundEq (.nat :: Γ) b b') :
-    SoundEq Γ (.natCase C M a b) (.natCase C' M' a' b') := by
-  intro Δ σ ρ hAdm m
-  exact ⟨sound_natCase_of hMM' ihM ihMty iha ihb hAdm,
-    sound_natCase_of hMM'.symm ihM.symm (ihMty.of_eq hMM' ihM) iha.symm ihb.symm hAdm⟩
+theorem sound_natCase {Γ : List Term} {C C' M M' a a' b b' : Term} (hMM' : Γ ⊢ M ≡ M' : .nat)
+    (ihM : SoundEq Γ M M') (iha : SoundEq Γ a a') (ihb : SoundEq (.nat :: Γ) b b') :
+    SoundEq Γ (.natCase C M a b) (.natCase C' M' a' b') := fun _ _ _ _ hAdm hAdm₂ W _ =>
+  ⟨sound_natCase_of hMM' ihM iha ihb hAdm hAdm₂ W,
+    sound_natCase_of hMM'.symm ihM.symm iha.symm ihb.symm hAdm₂ hAdm (W.symm hAdm.ctx)⟩
 
 /-- A `natCase` computes at a stage where its scrutinee is `zero`: the
 congruence moves the scrutinee, and `natCase_zero` fires. -/
@@ -2855,7 +2505,6 @@ branch's, so the branch's own saturation is the whole content; the code
 moves from the branch's type to `C[M]` because `M[σ]` is the branch's
 index at the stage. -/
 theorem sound_natCase_dom {Γ : List Term} {C M a b : Term} {v : Bool} (hΓ : ⊢ Γ)
-    (hPC : C.Pinned (.nat :: Γ))
     (hC : .nat :: Γ ⊢ C : .sort v)
     (hat : Γ ⊢ a : C.inst .zero)
     (hbt : .nat :: Γ ⊢ b : (C.lift' (.cons (.skip .refl))).inst (.succ (.bvar 0)))
@@ -2863,9 +2512,9 @@ theorem sound_natCase_dom {Γ : List Term} {C M a b : Term} {v : Bool} (hΓ : �
     (ihadom : SoundTy Γ a (C.inst .zero))
     (ihbdom : SoundTy (.nat :: Γ) b
       ((C.lift' (.cons (.skip .refl))).inst (.succ (.bvar 0))))
-    (hMt : Γ ⊢ M : .nat) (ihMty : SoundTy Γ M .nat) :
+    (ihMty : SoundTy Γ M .nat)
+    (ihMdir : DirAt Γ M) (hCdir : StageInv (.nat :: Γ) C) :
     SoundTy Γ (.natCase C M a b) (C.inst M) := by
-  have ihMdir := (hMt.dir hΓ).1
   have hΓN : ⊢ (.nat :: Γ) := ⟨hΓ, _, .nat⟩
   have hzdir :=
     dir_atom (Γ := Γ) (t := .zero) Interp.le_zero (fun h => .zero h) trivial
@@ -2880,33 +2529,26 @@ theorem sound_natCase_dom {Γ : List Term} {C M a b : Term} {v : Bool} (hΓ : �
     exact ⟨.bot, .bot, .bot, TShape.bot_le' rfl, .bot, .bot (.bot (.bot .sort)), .bot⟩
   | natCase_zero hMz hz hma hMt =>
     obtain ⟨ma, c, hma', hmle, hc, hNV, _⟩ := ihadom hAdm hma
-    obtain ⟨x, hCx, hxz⟩ :=
-      (Interp.inst (A := .nat) (b := C) hΔ hΓ .nat .zero hC hPC W hAdm (.nat .zero) hwρ).1 hc
+    obtain ⟨x, hCx, hxz⟩ := (Interp.inst hΔ hΓ .nat .zero hC W hAdm hzdir hwρ).1 hc
     rw [Subst.one_comp] at hCx
     have W0 : Ctx.SubstEq Δ (σ.cons (Term.zero.subst σ)) (σ.cons (M.subst σ))
         (.nat :: Γ) := .cons W .nat hz.symm
     have hIc : Interp Δ Γ (C.inst M) σ ρ c := by
-      refine (Interp.inst (A := .nat) (b := C) hΔ hΓ .nat hMt hC hPC W hAdm ihMty hwρ).2
-        ⟨x, ?_, hMz.mono hΔ hxz.le_zero⟩
-      rw [Subst.one_comp]; exact hC.stage hΓN hΔ W0 hCx
+      refine (Interp.inst hΔ hΓ .nat hMt hC W hAdm ihMdir hwρ).2 ⟨x, ?_, hMz.mono hΔ hxz.le_zero⟩
+      rw [Subst.one_comp]
+      exact hCdir (hAdm.cons_nat TypedAt.zero hxz hz.hasType.2)
+        (hAdm.cons_nat TypedAt.zero hxz hz.hasType.1) W0 hCx
     have hcc := hCMd.codeAt hAdm hIc
     refine ⟨ma, c, .natCase_zero hMz hz hma' hMt, hmle, hIc, ?_, hcc⟩
     exact hNV.defeq hΔ hcc (hC.natCase_zero_stage hΔ W hat hbt hz).symm
-  | @natCase_succ _ _ _ _ _ _ _ _ n w t hMs heq hmb hMt
+  | @natCase_succ _ _ _ _ _ _ _ _ n w t hMs heq hsl hmb hMt
   have ht : Δ ⊢ t : .nat := heq.succ_regular (.inr rfl)
   have Wcons : Ctx.SubstEq Δ (σ.cons t) (σ.cons t) (.nat :: Γ) := .cons W .nat ht
-  obtain ⟨cM, hcM, htyM⟩ := ihMty.approx hAdm hMs
-  have hvnat : w.T.HasType Δ .nat :=
-    (htyM.isNumeral hΔ hcM.le_nat).pred.hasType
   have hwv' : w.T.WF Δ := TShape.WF.T.2 hMs.wf
-  have hAdm' : Adm Δ (.nat :: Γ) (σ.cons t) (ρ.push w.T) := by
-    refine .cons hAdm Wcons W.wf .nat' ⟨.base id hvnat ?_, .refl .nat⟩
-    exact Shape.WF.numeral_mem (htyM.isNumeral hΔ hcM.le_nat).pred hvnat.wf.1
+  have hAdm' : Adm Δ (.nat :: Γ) (σ.cons t) (ρ.push w.T) := hAdm.cons_pred ht hsl
   obtain ⟨mb, c, hmb', hmle, hc, hNV, _⟩ := ihbdom hAdm' hmb
-  have hPC' := hPC.weak' hΓN hC (.cons (.skip (A := .nat) .refl))
-  obtain ⟨y, hCy, hsy⟩ := (Interp.inst (A := .nat) (b := C.lift' (.cons (.skip .refl)))
-    hΔ hΓN .nat (.succDF (.bvar .zero .nat)) hClift hPC' Wcons hAdm' (.nat .succ_bvar0)
-    (hwρ.push hwv')).1 hc
+  obtain ⟨y, hCy, hsy⟩ := (Interp.inst hΔ hΓN .nat (.succDF (.bvar .zero .nat)) hClift Wcons hAdm'
+    (dir_succ (dir_bvar .zero)) (hwρ.push hwv')).1 hc
   rw [Subst.one_comp] at hCy
   have hCy' : Interp Δ (.nat :: Γ) C (σ.cons ((Term.succ (.bvar 0)).subst (σ.cons t)))
       (ρ.push y) c := by
@@ -2926,11 +2568,12 @@ theorem sound_natCase_dom {Γ : List Term} {C M a b : Term} {v : Bool} (hΓ : �
   have W1 : Ctx.SubstEq Δ (σ.cons ((Term.succ (.bvar 0)).subst (σ.cons t)))
       (σ.cons (M.subst σ)) (.nat :: Γ) := .cons W .nat heq.symm
   have hIc : Interp Δ Γ (C.inst M) σ ρ c := by
-    refine (Interp.inst (A := .nat) (b := C) hΔ hΓ .nat hMt hC hPC W hAdm ihMty hwρ).2
-      ⟨y, ?_, hMs.mono hΔ hyle⟩
-    rw [Subst.one_comp]; exact hC.stage hΓN hΔ W1 hCy'
+    refine (Interp.inst hΔ hΓ .nat hMt hC W hAdm ihMdir hwρ).2 ⟨y, ?_, hMs.mono hΔ hyle⟩
+    rw [Subst.one_comp]
+    exact hCdir (hAdm.cons_nat ihMty.typedAt (hMs.mono hΔ hyle) heq.hasType.2)
+      (hAdm.cons_nat ihMty.typedAt (hMs.mono hΔ hyle) heq.hasType.1) W1 hCy'
   have hcc := hCMd.codeAt hAdm hIc
-  refine ⟨mb, c, .natCase_succ hMs heq hmb' hMt, hmle, hIc, ?_, hcc⟩
+  refine ⟨mb, c, .natCase_succ hMs heq hsl hmb' hMt, hmle, hIc, ?_, hcc⟩
   exact hNV.defeq hΔ hcc (hC.natCase_succ_stage hΔ W hat hbt heq).symm
 
 /-! ## The fixed point
@@ -2939,7 +2582,7 @@ theorem sound_natCase_dom {Γ : List Term} {C M a b : Term} {v : Bool} (hΓ : �
 derivation with the term generalized, as `dir_Y_aux` already is: each
 level's induction hypothesis supplies what the next level's stage needs —
 for `SoundTy` the typing of the slot (which is what `Adm.cons` asks
-for), and for `SoundEq` the inner tower already moved to the other side. -/
+for), and for `SoundEqAt` the inner tower already moved to the other side. -/
 
 /-- **Saturation at a fixed point.**  An unfolding's approximant is the
 body's at the slot, so the body's own saturation is the whole content:
@@ -2983,59 +2626,38 @@ theorem sound_Y_dom {Γ : List Term} {A b : Term} {u : Bool} (hΓ : ⊢ Γ)
   exact sound_Y_dom_aux hΔ hm rfl hΓ hA hY W hAdm ihA hbt ihbdom
 
 /-- The congruence: the tower moves one level at a time.  The inner
-unfolding is the induction hypothesis, the body moves by its own
-`SoundEq` (at the *old* context, then `Interp.ctx` to the new one), and
-the stage — which names the fixed point itself — moves by
-`IsDefEq.stage` along the congruence being proved. -/
-theorem sound_Y_eq_aux {Δ : List Term} (hΔ : ⊢ Δ) {Γ : List Term} {t : Term} {σ ρ}
+unfolding is the induction hypothesis, and the body moves by its own
+`SoundEq` from the stage naming the old fixed point to the one naming the
+new (at the old context, then `Interp.ctx` to the new one). -/
+theorem sound_Y_eq_of {Δ : List Term} (hΔ : ⊢ Δ) {Γ : List Term} {t : Term} {σ ρ}
     {m : TShape} (H : Interp Δ Γ t σ ρ m) {A A' b b' : Term} {u : Bool} (ht : t = .Y A b)
-    (hΓ : ⊢ Γ) (hAA' : Γ ⊢ A ≡ A' : .sort u) (hY : Γ ⊢ .Y A b : A)
-    (hYY' : Γ ⊢ .Y A b ≡ .Y A' b' : A) (hb' : A' :: Γ ⊢ b' : A'.lift)
-    (W : Ctx.SubstEq Δ σ σ Γ) (hAdm : Adm Δ Γ σ ρ) (ihAeq : SoundEq Γ A A')
-    (ihA : SoundTy Γ A (.sort u)) (ihbty : SoundTy (A :: Γ) b A.lift)
-    (ihbeq : SoundEq (A :: Γ) b b') :
-    Interp Δ Γ (.Y A' b') σ ρ m := by
-  induction H with
+    (hAA' : Γ ⊢ A ≡ A' : .sort u) (hYY' : Γ ⊢ .Y A b ≡ .Y A' b' : A)
+    (ihA : SoundEq Γ A A') (ihb : SoundEq (A :: Γ) b b') {σ₂}
+    (hAdm : Adm Δ Γ σ ρ) (hAdm₂ : Adm Δ Γ σ₂ ρ) (W : Ctx.SubstEq Δ σ σ₂ Γ) :
+    Interp Δ Γ (.Y A' b') σ₂ ρ m := by
+  induction H generalizing σ₂ with
   | bot => exact .bot
-  | @Y Γ' σ' ρ' m' A₀ b₀ x d hx hd hdty hslotY hbody hAt hYt ihx => ?_
+  | @Y Γ' σ' ρ' m' A₀ b₀ x d hx hd hdty hslot hbody hAt hYt ihx => ?_
   | _ => cases ht
   injection ht with hA₀ hb₀
   subst A₀ b₀
-  -- the inner tower, already moved
-  have hx' := ihx rfl hΓ hAA' hY hYY' hb' W hAdm ihAeq ihA ihbty ihbeq
-  have WY : Ctx.SubstEq Δ (σ'.cons ((Term.Y A b).subst σ'))
-      (σ'.cons ((Term.Y A b).subst σ')) (A :: Γ') :=
-    .cons W hAA'.hasType.1 (hY.subst hΔ W)
-  have hAdm' : Adm Δ (A :: Γ') (σ'.cons ((Term.Y A b).subst σ')) (ρ'.push _) :=
-    .cons hAdm WY W.wf hd hslotY
-  -- the body, at the other side and at the other stage
-  have hbody' := (ihbeq hAdm').1 hbody
-  have W' : Ctx.SubstEq Δ (σ'.cons ((Term.Y A b).subst σ'))
-      (σ'.cons ((Term.Y A' b').subst σ')) (A' :: Γ') :=
-    .cons W hAA'.hasType.2 ((hAA'.subst hΔ W).defeqDF (hYY'.subst hΔ W))
-  have hΓA' : ⊢ (A' :: Γ') := ⟨hΓ, _, hAA'.hasType.2⟩
-  refine .Y hx' ((ihAeq hAdm).1 hd) hdty ?_ ?_ ⟨u, hAA'.hasType.2⟩ (hAA'.defeqDF hYY'.hasType.2)
-  · exact (hslotY.defeq hΔ (hYY'.subst hΔ W)).conv (TyEq.symm ⟨u, hAA'.subst hΔ W⟩)
-  exact hb'.stage hΓA' hΔ W' (hbody'.ctx hΓA' (.defeqHead hΓ hAA') Lookup.cons_head)
+  have hA₀ := hAA'.hasType.1
+  have hYσ := hYY'.subst' hΔ W
+  have hAσ : TyEq Δ (A.subst σ') (A'.subst σ₂) := ⟨u, hAA'.subst' hΔ W⟩
+  have hb := (ihb (hAdm.cons_slot hA₀ hYσ.hasType.1 hd hslot)
+    (hAdm₂.cons_slot₂ hA₀ W ihA.stage hAdm hYσ hd hslot) (.cons W hA₀ hYσ)).1 hbody
+  refine .Y (ihx rfl hAA' hYY' ihA ihb hAdm hAdm₂ W) ((ihA hAdm hAdm₂ W).1 hd) hdty
+    ((hslot.defeq hΔ hYσ).conv hAσ.symm) ?_ ⟨u, hAA'.hasType.2⟩ (hAA'.defeqDF hYY'.hasType.2)
+  exact hb.ctx ⟨W.wf, _, hAA'.hasType.2⟩ (.defeqHead W.wf hAA') Lookup.cons_head
 
 /-- The `SoundEq` half of `YDF`. -/
-theorem sound_Y_eq {Γ : List Term} {A A' b b' : Term} {u : Bool} (hΓ : ⊢ Γ)
+theorem sound_Y_eq {Γ : List Term} {A A' b b' : Term} {u : Bool}
     (hAA' : Γ ⊢ A ≡ A' : .sort u) (hYY' : Γ ⊢ .Y A b ≡ .Y A' b' : A)
-    (hb : A :: Γ ⊢ b ≡ b' : A.lift) (hb' : A' :: Γ ⊢ b ≡ b' : A'.lift)
-    (ihAeq : SoundEq Γ A A') (ihA : SoundTy Γ A (.sort u))
-    (ihbty : SoundTy (A :: Γ) b A.lift) (ihbeq : SoundEq (A :: Γ) b b')
-    (ihbty' : SoundTy (A' :: Γ) b' A'.lift) (ihbeq' : SoundEq (A' :: Γ) b' b) :
-    SoundEq Γ (.Y A b) (.Y A' b') := by
-  intro Δ σ ρ hAdm m
-  have hΔ := hAdm.ctx
-  have W := hAdm.stage
-  refine ⟨fun h => ?_, fun h => ?_⟩
-  · exact sound_Y_eq_aux hΔ h rfl hΓ hAA' hYY'.hasType.1 hYY' hb'.hasType.2 W hAdm
-      ihAeq ihA ihbty ihbeq
-  have hY' : Γ ⊢ .Y A' b' : A' := hAA'.defeqDF hYY'.hasType.2
-  exact sound_Y_eq_aux hΔ h rfl hΓ hAA'.symm hY'
-    (hAA'.defeqDF hYY'.symm) hb.hasType.1 W hAdm ihAeq.symm
-    (ihA.of_eq hAA' ihAeq) ihbty' ihbeq'
+    (ihA : SoundEq Γ A A') (ihb : SoundEq (A :: Γ) b b') (ihb' : SoundEq (A' :: Γ) b b') :
+    SoundEq Γ (.Y A b) (.Y A' b') := fun _ _ _ _ hAdm hAdm₂ W _ =>
+  ⟨fun h => sound_Y_eq_of hAdm.ctx h rfl hAA' hYY' ihA ihb hAdm hAdm₂ W,
+    fun h => sound_Y_eq_of hAdm.ctx h rfl hAA'.symm (hAA'.defeqDF hYY'.symm) ihA.symm ihb'.symm
+      hAdm₂ hAdm (W.symm hAdm.ctx)⟩
 
 /-! ## Transport
 
@@ -3043,9 +2665,9 @@ theorem sound_Y_eq {Γ : List Term} {A A' b b' : Term} {u : Bool} (hΓ : ⊢ Γ)
 the term the motive's binder is instantiated with — and the whole of
 `SoundTy` is that this *is* `Interp.inst`'s decomposition of `C[b]`, with
 the clause's own `v` as the slot.  `SoundEq` moves each premise with its
-own induction hypothesis; the motive takes three steps (its `SoundEq`,
-then `Interp.ctx` for the domain that changed, then `IsDefEq.stage` for
-the stage term that changed), which is the pattern `YDF` already uses. -/
+own induction hypothesis; the motive takes two steps (its `SoundEq`
+between the stages extended by `b[σ]` and `b'[σ₂]`, then `Interp.ctx` for
+the domain that changed), which is the pattern `YDF` already uses. -/
 
 /-- The `refl` equation the `tr` clause carries, moved along congruences
 of its proof, endpoints and type. -/
@@ -3092,42 +2714,39 @@ theorem IsDefEq.tr_stage {Γ Δ : List Term} {r : Bool} {A a b C X H : Term} {u 
   exact htr.trans ((instDF hΔ hA1 .sort hC1 heq).defeqDF h2)
 
 theorem sound_tr_eq_of {Γ : List Term} {A A' a a' b b' C C' X X' H H' : Term}
-    {u v : Bool} {r : Bool} (hΓ : ⊢ Γ)
+    {u v : Bool} {r : Bool}
     (hAA' : Γ ⊢ A ≡ A' : .sort u) (haa' : Γ ⊢ a ≡ a' : A) (hbb' : Γ ⊢ b ≡ b' : A)
-    (hCC : A :: Γ ⊢ C ≡ C' : .sort v) (hCC' : A' :: Γ ⊢ C ≡ C' : .sort v)
+    (hCC : A :: Γ ⊢ C ≡ C' : .sort v)
     (hXX' : Γ ⊢ X ≡ X' : C.inst a) (hHH' : Γ ⊢ H ≡ H' : .id r A a b)
-    (ihAeq : SoundEq Γ A A') (ihaeq : SoundEq Γ a a') (ihbeq : SoundEq Γ b b')
-    (ihCeq : SoundEq (A :: Γ) C C') (ihXeq : SoundEq Γ X X')
-    {Δ : List Term} {σ ρ} (hAdm : Adm Δ Γ σ ρ)
-    {m : TShape} (hm : Interp Δ Γ (.tr r A a b C X H) σ ρ m) :
-    Interp Δ Γ (.tr r A' a' b' C' X' H') σ ρ m := by
+    (ihA : SoundEq Γ A A') (iha : SoundEq Γ a a') (ihb : SoundEq Γ b b')
+    (ihC : SoundEq (A :: Γ) C C') (ihX : SoundEq Γ X X')
+    {Δ : List Term} {σ σ₂ ρ} (hAdm : Adm Δ Γ σ ρ) (hAdm₂ : Adm Δ Γ σ₂ ρ)
+    (W : Ctx.SubstEq Δ σ σ₂ Γ) {m : TShape} (hm : Interp Δ Γ (.tr r A a b C X H) σ ρ m) :
+    Interp Δ Γ (.tr r A' a' b' C' X' H') σ₂ ρ m := by
   have hΔ := hAdm.ctx
-  have W := hAdm.stage
+  have hA₀ := hAA'.hasType.1
+  have hAσ : Δ ⊢ A.subst σ ≡ A'.subst σ₂ : .sort u := hAA'.subst' hΔ W
+  have haσ := haa'.subst' hΔ W
+  have hbσ := hbb'.subst' hΔ W
+  have WC : Ctx.SubstEq Δ (σ.cons (b.subst σ)) (σ₂.cons (b'.subst σ₂)) (A :: Γ) := .cons W hA₀ hbσ
   cases hm with
   | bot => exact .bot
   | tr hle hX ha hb hA hslotv hC hcb hslotc hH heq hAt hat hbt
-  have hm' := hslotc.1.forget
-  have hΓA' : ⊢ (A' :: Γ) := ⟨hΓ, _, hAA'.hasType.2⟩
-  have WC : Ctx.SubstEq Δ (σ.cons (b.subst σ)) (σ.cons (b.subst σ)) (A :: Γ) :=
-    .cons W hAA'.hasType.1 (hbb'.hasType.1.subst hΔ W)
-  have hAdm' : Adm Δ (A :: Γ) (σ.cons (b.subst σ)) (ρ.push _) := .cons hAdm WC W.wf hA hslotv
-  have WC' : Ctx.SubstEq Δ (σ.cons (b.subst σ)) (σ.cons (b'.subst σ)) (A' :: Γ) :=
-    .cons W hAA'.hasType.2 ((hAA'.subst hΔ W).defeqDF (hbb'.subst hΔ W))
-  have hAσ : Δ ⊢ A.subst σ ≡ A'.subst σ : .sort u := hAA'.subst hΔ W
+  -- the motive, moved along `b[σ] ≡ b'[σ₂]` and then to `A' :: Γ`
+  have hC' := (ihC (hAdm.cons_slot hA₀ hbσ.hasType.1 hA hslotv)
+    (hAdm₂.cons_slot₂ hA₀ W ihA.stage hAdm hbσ hA hslotv) WC).1 hC
   -- the transported value's code names the motive at `b`, hence at `a`
-  have hcX := hslotc.2.conv (.tr_motive hΔ W hAA'.hasType.1 haa'.hasType.1 hCC.hasType.1 heq)
-  refine .tr hle ((ihXeq hAdm).1 hX) ((ihaeq hAdm).1 ha) ((ihbeq hAdm).1 hb) ((ihAeq hAdm).1 hA)
-    ?_ ?_ hcb ?_ (fun hr => ?_) ?_ ⟨u, hAA'.hasType.2⟩ (hAA'.defeqDF haa'.hasType.2)
+  have hcX := hslotc.2.conv (.tr_motive hΔ W.left hA₀ haa'.hasType.1 hCC.hasType.1 heq)
+  refine .tr hle ((ihX hAdm hAdm₂ W).1 hX) ((iha hAdm hAdm₂ W).1 ha) ((ihb hAdm hAdm₂ W).1 hb)
+    ((ihA hAdm hAdm₂ W).1 hA) ((hslotv.defeq hΔ hbσ).conv (TyEq.symm ⟨u, hAσ⟩))
+    (hC'.ctx ⟨W.wf, _, hAA'.hasType.2⟩ (.defeqHead W.wf hAA') Lookup.cons_head) hcb
+    ⟨hslotc.1.defeq hΔ hcX (hXX'.subst' hΔ W), (hslotc.conv (.symm ⟨v, hCC.subst' hΔ WC⟩)).2⟩
+    (fun hr => ?_) ?_ ⟨u, hAA'.hasType.2⟩ (hAA'.defeqDF haa'.hasType.2)
     (hAA'.defeqDF hbb'.hasType.2)
-  · exact (hslotv.defeq hΔ (hbb'.subst hΔ W)).conv (TyEq.symm ⟨u, hAσ⟩)
-  · refine hCC'.hasType.2.stage hΓA' hΔ WC' ?_
-    exact ((ihCeq hAdm').1 hC).ctx hΓA' (.defeqHead hΓ hAA') Lookup.cons_head
-  · refine ⟨hslotc.1.defeq hΔ hcX (hXX'.subst hΔ W), ?_⟩
-    exact (hslotc.conv (TyEq.symm ⟨v, hCC'.subst' hΔ WC'⟩)).2
   · cases hr
-    exact hAσ.refl_eq_move (haa'.subst hΔ W) (hbb'.subst hΔ W) (hHH'.subst hΔ W) heq (hH rfl)
+    exact hAσ.refl_eq_move haσ hbσ (hHH'.subst' hΔ W) heq (hH rfl)
   -- the endpoints' equation moves along the congruences
-  exact (hAA'.subst hΔ W).defeqDF (((haa'.subst hΔ W).symm.trans heq).trans (hbb'.subst hΔ W))
+  exact hAσ.defeqDF ((haσ.symm.trans heq).trans hbσ)
 
 /-- The `SoundEq` half of `trDF`. -/
 theorem sound_tr_eq {Γ : List Term} {A A' a a' b b' C C' X X' H H' : Term}
@@ -3135,31 +2754,25 @@ theorem sound_tr_eq {Γ : List Term} {A A' a a' b b' C C' X X' H H' : Term}
     (hAA' : Γ ⊢ A ≡ A' : .sort u) (haa' : Γ ⊢ a ≡ a' : A) (hbb' : Γ ⊢ b ≡ b' : A)
     (hC : A :: Γ ⊢ C ≡ C' : .sort v) (hC' : A' :: Γ ⊢ C ≡ C' : .sort v)
     (hXX' : Γ ⊢ X ≡ X' : C.inst a) (hHH' : Γ ⊢ H ≡ H' : .id r A a b)
-    (ihAeq : SoundEq Γ A A') (ihaeq : SoundEq Γ a a') (ihbeq : SoundEq Γ b b')
-    (ihCeq : SoundEq (A :: Γ) C C') (ihCeq' : SoundEq (A' :: Γ) C C')
-    (ihXeq : SoundEq Γ X X') :
+    (ihA : SoundEq Γ A A') (iha : SoundEq Γ a a') (ihb : SoundEq Γ b b')
+    (ihC : SoundEq (A :: Γ) C C') (ihC' : SoundEq (A' :: Γ) C C') (ihX : SoundEq Γ X X') :
     SoundEq Γ (.tr r A a b C X H) (.tr r A' a' b' C' X' H') := by
-  intro Δ σ ρ hAdm m
-  refine ⟨sound_tr_eq_of hΓ hAA' haa' hbb' hC hC' hXX' hHH' ihAeq ihaeq ihbeq ihCeq ihXeq hAdm, ?_⟩
-  have hΓA' : ⊢ (A' :: Γ) := ⟨hΓ, _, hAA'.hasType.2⟩
-  have hCs : A' :: Γ ⊢ C' ≡ C : .sort v := hC'.symm
-  have hCs' : A :: Γ ⊢ C' ≡ C : .sort v := hC.symm
+  intro Δ σ σ₂ ρ hAdm hAdm₂ W m
+  refine ⟨sound_tr_eq_of hAA' haa' hbb' hC hXX' hHH' ihA iha ihb ihC ihX hAdm hAdm₂ W, ?_⟩
   have hXs : Γ ⊢ X' ≡ X : C'.inst a' :=
     (hAA'.hasType.1.instDF hΓ .sort hC haa').defeqDF hXX'.symm
   have hHs : Γ ⊢ H' ≡ H : .id r A' a' b' := (IsDefEq.idDF hAA' haa' hbb').defeqDF hHH'.symm
-  exact sound_tr_eq_of hΓ hAA'.symm (hAA'.defeqDF haa'.symm) (hAA'.defeqDF hbb'.symm)
-    hCs hCs' hXs hHs ihAeq.symm ihaeq.symm ihbeq.symm ihCeq'.symm ihXeq.symm hAdm
+  exact sound_tr_eq_of hAA'.symm (hAA'.defeqDF haa'.symm) (hAA'.defeqDF hbb'.symm)
+    hC'.symm hXs hHs ihA.symm iha.symm ihb.symm ihC'.symm ihX.symm hAdm₂ hAdm (W.symm hAdm.ctx)
 
 /-- **Saturation at a transport.**  The clause already says the
 transported value is hereditarily typed at the motive read at the slot,
 and that it names `X` there; the transport computes to `X` at the stage
 (`IsDefEq.tr_stage`), so it names the transport too. -/
 theorem sound_tr_dom {Γ : List Term} {A a b C X H : Term} {r u v : Bool} (hΓ : ⊢ Γ)
-    (hPC : C.Pinned (A :: Γ))
     (hA : Γ ⊢ A : .sort u) (ha : Γ ⊢ a : A) (hb : Γ ⊢ b : A) (hC : A :: Γ ⊢ C : .sort v)
-    (hX : Γ ⊢ X : C.inst a) (hHt : Γ ⊢ H : .id r A a b) (ihbdom : SoundTy Γ b A) :
+    (hX : Γ ⊢ X : C.inst a) (hHt : Γ ⊢ H : .id r A a b) (ihbdir : DirAt Γ b) :
     SoundTy Γ (.tr r A a b C X H) (C.inst b) := by
-  have ihbdir := (hb.dir hΓ).1
   intro Δ σ ρ hAdm m hm
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -3172,7 +2785,7 @@ theorem sound_tr_dom {Γ : List Term} {A a b C X H : Term} {r u v : Bool} (hΓ :
   rw [← inst_lift_cons, ← subst_inst] at hcb'
   refine ⟨_, _, ?_, hle, ?_, ?_, hcb'⟩
   · exact .tr (.refl hslotc.1.hasType.wf.1) hX' ha' hbv hAv hslotv hCv hcb hslotc hH heq hAt hat hbt
-  · refine (Interp.inst (A := A) (b := C) hΔ hΓ hA hb hC hPC W hAdm ihbdom hwρ).2 ⟨_, ?_, hbv⟩
+  · refine (Interp.inst hΔ hΓ hA hb hC W hAdm ihbdir hwρ).2 ⟨_, ?_, hbv⟩
     rw [Subst.one_comp]
     exact hCv
   exact hslotc.1.defeq hΔ hcb' (hA.tr_stage hΔ W ha hb hC hX hHt heq hH).symm
@@ -3183,12 +2796,11 @@ rebuilt around the value's own saturation: it gives a canonical code,
 `Interp.inst` splits it into the motive at a slot approximating `a`, and
 that slot serves as the witness `v`. -/
 theorem sound_tr_refl_eq {Γ : List Term} {A a C X : Term} {u v : Bool} {r : Bool}
-    (hPC : C.Pinned (A :: Γ))
     (hΓ : ⊢ Γ) (hA : Γ ⊢ A : .sort u) (ha : Γ ⊢ a : A) (hC : A :: Γ ⊢ C : .sort v)
     (ihadom : SoundTy Γ a A) (ihC : SoundTy (A :: Γ) C (.sort v))
-    (ihxdom : SoundTy Γ X (C.inst a)) :
-    SoundEq Γ (.tr r A a a C X (.refl r a)) X := by
-  have ihadir := (ha.dir hΓ).1
+    (ihxdom : SoundTy Γ X (C.inst a))
+    (ihadir : DirAt Γ a) :
+    SoundEqAt Γ (.tr r A a a C X (.refl r a)) X := by
   intro Δ σ ρ hAdm m
   have hΔ := hAdm.ctx
   have W := hAdm.stage
@@ -3200,8 +2812,7 @@ theorem sound_tr_refl_eq {Γ : List Term} {A a C X : Term} {u v : Bool} {r : Boo
     | tr hle hX => exact hX.mono hΔ hle
   · intro h
     obtain ⟨mX, c, hmX, hmle, hc, hNVX, hcc⟩ := ihxdom hAdm h
-    obtain ⟨x₀, hC₀, ha₀⟩ :=
-      (Interp.inst (A := A) (b := C) hΔ hΓ hA ha hC hPC W hAdm ihadom hwρ).1 hc
+    obtain ⟨x₀, hC₀, ha₀⟩ := (Interp.inst hΔ hΓ hA ha hC W hAdm ihadir hwρ).1 hc
     rw [Subst.one_comp] at hC₀
     -- the slot is the argument's approximant, hereditarily typed
     obtain ⟨x, vA, ha', hlex, hvA, hNV, hvAc⟩ := ihadom hAdm ha₀
@@ -3222,7 +2833,7 @@ theorem sound_tr_refl_eq {Γ : List Term} {A a C X : Term} {u v : Bool} {r : Boo
     rintro rfl
     exact .reflDF hAσ haσ (.idDF hAσ haσ haσ)
 
-/-! ## Inversion at the level of `SoundEq`
+/-! ## Inversion at the level of `SoundEqAt`
 
 The labels are in the shapes, so a semantic equality of two types yields
 the *syntactic* equalities of their labels: probe with the type's own
@@ -3230,20 +2841,20 @@ label-only approximant, move it across with the equality at the identity
 stage and the `⊥` valuation (admissible for free, `Adm.bot`), and read the
 label back off the order.
 
-These are stated over `SoundEq` rather than over `Γ ⊢ · ≡ · : _` because
+These are stated over `SoundEqAt` rather than over `Γ ⊢ · ≡ · : _` because
 that is the form the `eq` conclusion hands over inside the induction.
 `Inversion.lean` derives the syntactic corollaries by feeding them
 `IsDefEq.sound`. -/
 
-theorem SoundEq.sort_inv {Γ : List Term} {u v : Bool}
-    (hΓ : ⊢ Γ) (H : SoundEq Γ (.sort u) (.sort v)) : u = v := by
+theorem SoundEqAt.sort_inv {Γ : List Term} {u v : Bool}
+    (hΓ : ⊢ Γ) (H : SoundEqAt Γ (.sort u) (.sort v)) : u = v := by
   have h := (H (.bot hΓ (.id hΓ))).1 .sort'
   have hle := h.le_sort
   exact (TShape.LE.def_mp (Nat.le_refl 0) (Nat.le_refl 0)) hle
 
-theorem SoundEq.forallE_inv {Γ : List Term} {A₀ B₀ A₁ B₁ : Term} {u v : Bool}
+theorem SoundEqAt.forallE_inv {Γ : List Term} {A₀ B₀ A₁ B₁ : Term} {u v : Bool}
     (hΓ : ⊢ Γ) (hA₀ : Γ ⊢ A₀ : .sort u) (hB₀ : A₀ :: Γ ⊢ B₀ : .sort v)
-    (H : SoundEq Γ (.forallE A₀ B₀) (.forallE A₁ B₁)) :
+    (H : SoundEqAt Γ (.forallE A₀ B₀) (.forallE A₁ B₁)) :
     ∃ u v, Γ ⊢ A₀ ≡ A₁ : .sort u ∧ A₀ :: Γ ⊢ B₀ ≡ B₁ : .sort v := by
   -- the probe: the Π's own label, with nothing else in it
   have hprobe : Interp Γ Γ (.forallE A₀ B₀) .id .nil
@@ -3262,9 +2873,9 @@ theorem SoundEq.forallE_inv {Γ : List Term} {A₀ B₀ A₁ B₁ : Term} {u v :
   exact ⟨u', v', hu, hv⟩
 
 /-- The same at Σ, with `sigmaAtom` as the probe. -/
-theorem SoundEq.sigma_inv {Γ : List Term} {A₀ B₀ A₁ B₁ : Term} {u v : Bool}
+theorem SoundEqAt.sigma_inv {Γ : List Term} {A₀ B₀ A₁ B₁ : Term} {u v : Bool}
     (hΓ : ⊢ Γ) (hA₀ : Γ ⊢ A₀ : .sort u) (hB₀ : A₀ :: Γ ⊢ B₀ : .sort v)
-    (H : SoundEq Γ (.sigma A₀ B₀) (.sigma A₁ B₁)) :
+    (H : SoundEqAt Γ (.sigma A₀ B₀) (.sigma A₁ B₁)) :
     ∃ u v, Γ ⊢ A₀ ≡ A₁ : .sort u ∧ A₀ :: Γ ⊢ B₀ ≡ B₁ : .sort v := by
   have hprobe : Interp Γ Γ (.sigma A₀ B₀) .id .nil
       (Shape.T (n := 1) (.sigmaAtom (A₀.subst .id) (B₀.subst Subst.id.lift))) := by
@@ -3282,9 +2893,9 @@ theorem SoundEq.sigma_inv {Γ : List Term} {A₀ B₀ A₁ B₁ : Term} {u v : B
 /-- Inversion at `id`.  The `id` former is label-only, so it needs no
 atom: its own interpretation at the identity stage *is* the probe, and the
 order between two `id`-shapes is the triple of equations. -/
-theorem SoundEq.id_inv {Γ : List Term} {r : Bool} {A₀ a₀ b₀ A₁ a₁ b₁ : Term} {u : Bool}
+theorem SoundEqAt.id_inv {Γ : List Term} {r : Bool} {A₀ a₀ b₀ A₁ a₁ b₁ : Term} {u : Bool}
     (hΓ : ⊢ Γ) (hA₀ : Γ ⊢ A₀ : .sort u) (ha₀ : Γ ⊢ a₀ : A₀) (hb₀ : Γ ⊢ b₀ : A₀)
-    (H : SoundEq Γ (.id r A₀ a₀ b₀) (.id r A₁ a₁ b₁)) :
+    (H : SoundEqAt Γ (.id r A₀ a₀ b₀) (.id r A₁ a₁ b₁)) :
     ∃ u, Γ ⊢ A₀ ≡ A₁ : .sort u ∧ Γ ⊢ a₀ ≡ a₁ : A₀ ∧ Γ ⊢ b₀ ≡ b₁ : A₀ := by
   have hw : TShape.WF Γ (Shape.T (n := 1)
       (.id r (A₀.subst .id) (a₀.subst .id) (b₀.subst .id))) :=
@@ -3305,46 +2916,45 @@ labels carry the syntax through the model, so the inversion principles of
 
 /-! ## The soundness theorem
 
-Four fields and three notions: the terms have the same approximants
-(`SoundEq`, his `HasEquality`), every approximant of the left one is
-below a typed one (`SoundTy`, his `HasFixedness`), and both sides are
-`Pinned`.  Directedness is `IsDefEq.dir` above; his
+Three fields, one per notion: the terms have the same approximants
+across definitionally equal stages (`SoundEq`, his `HasEquality` read as
+`Agrees`), every approximant of the left one is below a typed one
+(`SoundTy`, his `HasFixedness`), and the left one is directed (`DirAt`,
+his `HasIdeality`).  The left one's stage invariance is the diagonal of
+`SoundEq` in the term (`SoundEq.stage`), so with `DirAt` it gives the
+two-stage bundle the binders' joins need (`Sound.bundle`).  The
+right-hand side's typing and directedness are the left one's, moved
+across `SoundEq` (`SoundTy.of_eq`, `DirAt.of_eq`).  His
 `HasSubstitution`/`HasRenaming` are `Interp.to_substTerm`/`Interp.weak'`;
-his `PiReady` dissolves into
-`IsDefEq.dir` of the domain and the codomain; his `regular` is never
-used, here or there. -/
+his `PiReady` dissolves into the domain's and the codomain's `SoundDir`;
+his `regular` is never used, here or there. -/
 
-/-- What one derivation yields.  A record rather than a tuple: the
-conclusions have grown from two to four, and each addition would
-otherwise renumber every projection in the file. -/
+/-- What one derivation yields.  A record rather than a tuple, so that an
+addition does not renumber every projection in the file. -/
 structure Sound (Γ : List Term) (t t' A : Term) : Prop where
-  /-- The two sides have the same approximants. -/
+  /-- The two sides have the same approximants, across definitionally
+  equal stages. -/
   eq : SoundEq Γ t t'
   /-- Semantic typing: every approximant is below a hereditarily typed
   one.  The right-hand side needs no field of its own: `SoundTy.of_eq`
   moves this one across `eq`. -/
   ty : SoundTy Γ t A
-  /-- The clause conditions `Interp.to_substTerm` reads (`design.md` §4). -/
-  pin : t.Pinned Γ
-  /-- And for the right-hand side, which `symm` needs. -/
-  pin' : t'.Pinned Γ
+  /-- Directedness.  The right-hand side needs no field of its own:
+  `DirAt.of_eq` moves this one across `eq`. -/
+  dir : DirAt Γ t
 
-/-- Attach the two `Pinned` conclusions to a lemma that proves the other
-two, so the atoms and the purely structural rules stay one-liners. -/
-theorem and_pinned {Γ : List Term} {t t' A : Term}
-    (h : SoundEq Γ t t' ∧ TypedAt Γ t A) (hp : t.Pinned Γ) (hp' : t'.Pinned Γ)
-    (hd : SoundTy Γ t A) : Sound Γ t t' A :=
-  ⟨h.1, hd, hp, hp'⟩
+/-- Directedness across two stages, with the stage invariance `eq` gives. -/
+theorem Sound.bundle {Γ : List Term} {t t' A : Term} (h : Sound Γ t t' A) : SoundDir Γ t :=
+  .mk h.dir h.eq.stage
 
-/-- The same, when the type only *filters* -- its approximants are never
+/-- `Sound` when the type only *filters* -- its approximants are never
 binders, so the typing is already hereditary and saturation is free.
 This is every atom and every type former. -/
-theorem and_pinned_filter {Γ : List Term} {t t' A : Term} {u : Bool}
-    (h : SoundEq Γ t t' ∧ TypedAt Γ t A) (hp : t.Pinned Γ) (hp' : t'.Pinned Γ)
+theorem Sound.of_filter {Γ : List Term} {t t' A : Term} {u : Bool}
+    (h : SoundEq Γ t t' ∧ TypedAt Γ t A)
     (hnb : ∀ {Δ : List Term} {σ ρ : _} {a : TShape}, Interp Δ Γ A σ ρ a → ¬ a.IsBinder)
-    (hct : CodeAt Γ t) (hcA : SoundTy Γ A (.sort u)) :
-    Sound Γ t t' A :=
-  ⟨h.1, .of_typedAt hnb h.2 hct hcA.codeAt, hp, hp'⟩
+    (hct : CodeAt Γ t) (hcA : SoundTy Γ A (.sort u)) (hD : DirAt Γ t) :
+    Sound Γ t t' A := ⟨h.1, .of_typedAt hnb h.2 hct hcA.codeAt, hD⟩
 
 /-- The unit type names itself. -/
 theorem CodeAt.unit {Γ : List Term} {r : Bool} : CodeAt Γ (.unit r) :=
@@ -3379,19 +2989,19 @@ type of an atom is an atom, so the fact asked for is one of these. -/
 
 theorem soundTy_sort {Γ : List Term} {r : Bool} : SoundTy Γ (.sort r) .type :=
   .of_typedAt (fun ha => TShape.not_binder_of_le ha.le_sort id)
-    (sound_atom Interp.le_sort .sort' .sort).2 .sort .sort
+    (sound_atom Interp.le_sort .sort' .sort) .sort .sort
 
 theorem soundTy_unit {Γ : List Term} {r : Bool} : SoundTy Γ (.unit r) (.sort r) :=
   .of_typedAt (fun ha => TShape.not_binder_of_le ha.le_sort id)
-    (sound_atom Interp.le_unit .sort' (.unit (fun x => x))).2 .unit .sort
+    (sound_atom Interp.le_unit .sort' (.unit (fun x => x))) .unit .sort
 
 theorem soundTy_nat {Γ : List Term} : SoundTy Γ .nat .type :=
   .of_typedAt (fun ha => TShape.not_binder_of_le ha.le_sort id)
-    (sound_atom Interp.le_nat .sort' .nat).2 .nat .sort
+    (sound_atom Interp.le_nat .sort' .nat) .nat .sort
 
 theorem soundTy_zero {Γ : List Term} : SoundTy Γ .zero .nat :=
   .of_typedAt (fun ha => TShape.not_binder_of_le ha.le_nat id)
-    (sound_atom Interp.le_zero .nat' .zero).2 (.of_nat .zero) .nat
+    (sound_atom Interp.le_zero .nat' .zero) (.of_nat .zero) .nat
 
 /-! ## η
 
@@ -3451,7 +3061,7 @@ theorem sound_eta_of {Γ : List Term} {A B e : Term} {u : Bool} (hΓ : ⊢ Γ)
   -- the λ-shape, relabelled at the syntactic domain
   have hwg' : (Shape.lam (A.subst σ) g).WF Δ :=
     ⟨hwg.1, hwg.2.1, hwg.2.2.1.retype hAσ, hAσ.refl_r⟩
-  refine .lam hdA hd hwg' (fun q hq => ?_) (fun q hq => ?_) ?_ ⟨u, hA⟩
+  refine .lam hdA hd (.mono hΔ hdle hwf₁.2.2.1) hwg' (fun q hq => ?_) (fun q hq => ?_) ?_ ⟨u, hA⟩
   · -- the inputs: saturation put them there
     obtain ⟨pc, hpc, hpceq⟩ : ∃ pc ∈ cs, pc.1 = ⟨q.tm, q.inp.T, q.out.T⟩ := by
       have : (⟨q.tm, q.inp.T, q.out.T⟩ : Entry TShape) ∈
@@ -3470,13 +3080,8 @@ theorem sound_eta_of {Γ : List Term} {A B e : Term} {u : Bool} (hΓ : ⊢ Γ)
     have hfun : Interp Δ (A :: Γ) e.lift (σ.cons q.tm) (ρ.push q.inp.T)
         (Shape.T (n := nm+1) (ShapeS.lam A₀ g)) :=
       Interp.weak' (Γ' := A :: Γ) (ρ' := ρ.push q.inp.T) hΓ hm'' (.skip .refl) (fun _ => rfl)
-    have hstable : Stable Δ (A :: Γ) (σ.cons q.tm) (.bvar 0) A₀ := by
-      refine .of_typed (.bvar₀ ⟨hΓ, _, hA⟩ .zero) ?_
-      show TyEq Δ A₀ (A.lift.subst (σ.cons q.tm))
-      rw [show A.lift.subst (σ.cons q.tm) = A.subst σ from by rw [Term.lift, subst_lift']; rfl]
-      exact hAσ
     have hwi := TShape.WF.T.2 hwe.2.2.1
-    refine .app hfun (.bvar .zero (.refl hwi)) ?_ (.refl (TShape.WF.T.2 hwe.2.2.2)) hstable
+    refine .app hfun (.bvar .zero (.refl hwi)) ?_ (.refl (TShape.WF.T.2 hwe.2.2.2)) hwe.2.1
     exact .entry q hq ⟨hwg.2.2.2, hwe.2.1⟩ (.refl hwi)
   · -- and it dominates `m`, the labels being definitionally equal
     refine hle.trans hΔ ?_
@@ -3490,17 +3095,16 @@ lets the expansion's graph be covered by it — an entry's output is a
 *join* of outputs, which entry-by-entry coverage could not reach. -/
 theorem sound_eta_to {Γ : List Term} {A B e : Term} {u : Bool} (hΓ : ⊢ Γ)
     (hA : Γ ⊢ A : .sort u) (he : Γ ⊢ e : .forallE A B)
-    (ihety : SoundTy Γ e (.forallE A B))
+    (ihety : SoundTy Γ e (.forallE A B)) (ihedir : DirAt Γ e)
     {Δ : List Term} {σ ρ} (hAdm : Adm Δ Γ σ ρ)
     {m : TShape} (hm : Interp Δ Γ (.lam A (.app e.lift (.bvar 0))) σ ρ m) :
     Interp Δ Γ e σ ρ m := by
   have hΔ := hAdm.ctx
   have W := hAdm.stage
-  have ihedir := (he.dir hΓ).1
   have hwρ := hAdm.wf
   cases hm with
   | bot => exact .bot
-  | @lam _ _ _ _ n g d _ _ hdA hdty hwf _ hbody hle hAt
+  | @lam _ _ _ _ n g d _ _ hdA hdty _ hwf _ hbody hle hAt
   -- each entry's body is an application of `e` one binder up
   have hent (q) (hq : q ∈ g) : ∃ (k : Nat) (Aq : Term) (gq : ShapeFun k) (xq : TShape),
       Interp Δ Γ e σ ρ (Shape.T (n := k+1) (ShapeS.lam Aq gq)) ∧
@@ -3536,7 +3140,7 @@ theorem sound_eta_to {Γ : List Term} {A B e : Term} {u : Bool} (hΓ : ⊢ Γ)
   -- one approximant of `e` above all of them
   obtain ⟨g₀, hmap, hall⟩ := List.exists_pairs hent'
   obtain ⟨E, hwE, hE, hleE⟩ :=
-    Interp.list_ub hΓ he hΔ W hwρ (ms := Prod.snd) g₀ (fun p hp => (hall p hp).1)
+    ihedir.list_ub hAdm (ms := Prod.snd) g₀ (fun p hp => (hall p hp).1)
   -- it is a λ-shape, dominating one
   obtain ⟨q₀, hq₀⟩ : ∃ q, q ∈ g := by
     cases g with
@@ -3621,16 +3225,14 @@ first component is an approximant of `fst p` by the `fst` clause, and its
 second is one of `snd p` by the `snd` clause — which fires exactly
 because `P`'s *name* is `fst p`.  So the expansion's pair is rebuilt on
 `P`'s own components, and it dominates what `P` dominated. -/
-theorem sound_fst_snd_of {Γ : List Term} {A B p : Term} {u v : Bool} (hΓ : ⊢ Γ)
+theorem sound_fst_snd_of {Γ : List Term} {A B p : Term} {u v : Bool}
     (hA : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B : .sort v) (hp : Γ ⊢ p : .sigma A B)
-    (ihpty : SoundTy Γ p (.sigma A B))
+    (ihpty : SoundTy Γ p (.sigma A B)) (ihBdir : SoundDir (A :: Γ) B)
     {Δ : List Term} {σ ρ} (hAdm : Adm Δ Γ σ ρ)
     {m : TShape} (hm : Interp Δ Γ p σ ρ m) :
     Interp Δ Γ (.pair A B (.fst p) (.snd p)) σ ρ m := by
   have hΔ := hAdm.ctx
   have W := hAdm.stage
-  have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hA⟩
-  have ihBdir := (hB.dir hΓA).1
   have hwρ := hAdm.wf
   have hfst : Γ ⊢ .fst p : A := .fstDF hA hB hp
   have hAσ : Δ ⊢ A.subst σ : .sort u := hA.subst hΔ W
@@ -3678,23 +3280,24 @@ theorem sound_fst_snd_of {Γ : List Term} {A B p : Term} {u v : Bool} (hΓ : ⊢
     simpa using hAlab.symm.defeqDF h
   -- the two components are the projections' approximants
   have hxI : Interp Δ Γ (.fst p) σ ρ x.T := .fst hP (.refl hxw)
-  have hyI : Interp Δ Γ (.snd p) σ ρ y.T :=
-    .snd hP hname (.refl hyw) (.of_typed hfst hAlab)
+  have hyI : Interp Δ Γ (.snd p) σ ρ y.T := .snd hP hname (.refl hyw)
+  -- the first component is a slot at the code's domain, named `fst p`
+  have hdom := hAint.mono hΔ hdle
+  have hxn := hxd' _ (show _ ∈ _ by rw [← hps]; rfl)
+  simp only at hxn
+  have hdc := hwSg.2.2.1.conv hSgLab.1.symm
   -- the code for `B[fst p]`, read at the pair's own name
   have hIc : Interp Δ (A :: Γ) B (σ.cons ((Term.fst p).subst σ)) (ρ.push (Shape.T x)) cc := by
-    refine Interp.stage hΔ hΓA hB (Ctx.SubstEq.cons (σ := σ.cons a₀) W hA ?_) ?_
-    · exact hAlab.defeqDF hname
-    · refine sound_graph_lookup hΓA hA hB hΔ W hbodyc hxw hwρ ?_ hSgLab.1 ?_
-      · exact hlabP.defeqDF hwP.2.1
-      exact TEvaluates.trans hΔ hcov (hevc _ (by rw [← hps]; rfl))
+    refine graph_lookup hAdm hA hdom hdc ihBdir hbodyc hxn (hSgLab.1.symm.defeqDF hfσ) hSgLab.1 ?_
+    refine .label (A := A') (a := a₀) ⟨hSgLab.1.refl_l, ?_⟩ ?_
+    · exact (hAlab.trans hSgLab.1.symm).defeqDF hname
+    exact TEvaluates.trans hΔ hcov (hevc _ (by rw [← hps]; rfl))
   -- the expansion's pair, on the dominator's own components
   have hwf : Shape.WF (n := nP+1) Δ (.pair (A.subst σ) ((Term.fst p).subst σ) x y) :=
     ⟨hwP.1, hfσ, .refl hAσ, hwP.2.2.2.1, hwP.2.2.2.2⟩
   have hwf' : (Shape.T (n := nP+1) _).WF Δ := TShape.WF.T.2 hwf
-  refine .pair (c := cc) hxI hyI (hAint.mono hΔ hdle) (hdty.mono_l hΔ hdle) ⟨?_, ?_⟩ hwf hIc ?_ ?_
+  refine .pair (c := cc) hxI hyI hdom (hdty.mono_l hΔ hdle) ⟨hxn, hdc⟩ hwf hIc ?_ ?_
     ⟨u, hA⟩ hfst
-  · simpa using hxd' _ (show _ ∈ _ by rw [← hps]; rfl)
-  · exact hwSg.2.2.1.conv hSgLab.1.symm
   · simpa using (hout _ (show _ ∈ _ by rw [← hps]; rfl)).forget
   -- and it dominates `m`, the name moved to `fst p`
   refine hle.trans hΔ (TShape.LE.T.2 ?_)
@@ -3710,13 +3313,12 @@ directedness step puts both under a single one, whose name is `fst p`
 by canonicity, and the order then compares. -/
 theorem sound_fst_snd_to {Γ : List Term} {A B p : Term} {u v : Bool}
     (hA : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B : .sort v) (hp : Γ ⊢ p : .sigma A B)
-    (ihpty : SoundTy Γ p (.sigma A B))
+    (ihpty : SoundTy Γ p (.sigma A B)) (ihpdir : DirAt Γ p)
     {Δ : List Term} {σ ρ} (hAdm : Adm Δ Γ σ ρ)
     {m : TShape} (hm : Interp Δ Γ (.pair A B (.fst p) (.snd p)) σ ρ m) :
     Interp Δ Γ p σ ρ m := by
   have hΔ := hAdm.ctx
   have W := hAdm.stage
-  have ihpdir := (hp.dir W.wf).1
   have hwρ := hAdm.wf
   have hfst : Γ ⊢ .fst p : A := .fstDF hA hB hp
   cases hm with
@@ -3727,7 +3329,7 @@ theorem sound_fst_snd_to {Γ : List Term} {A B p : Term} {u v : Bool}
   | bot =>
     cases hy with
     | bot => cases hwf.1 ⟨Shape.isBot_bot, Shape.isBot_bot⟩
-    | snd hP₂ hlab₂ hle₂ hst₂ =>
+    | snd hP₂ hlab₂ hle₂ =>
       refine hP₂.mono hΔ (hle.trans hΔ ?_)
       have hAP := hP₂.pair_label_ty hAdm ihpty
       exact (TShape.bot_le' rfl).pair_mk hΔ hle₂ hwf.1 hAP.symm
@@ -3739,9 +3341,9 @@ theorem sound_fst_snd_to {Γ : List Term} {A B p : Term} {u v : Bool}
     have hAP := hP₁.pair_label_ty hAdm ihpty
     exact hlex.pair_mk hΔ (TShape.bot_le' rfl) hwf.1 hAP.symm
       (hAP.defeqDF (ihpty.pair_name hAdm hP₁).symm)
-  | snd hP₂ hlab₂ hley hst₂
+  | snd hP₂ hlab₂ hley
   -- one pair-approximant above both
-  obtain ⟨P, hwP, hP, hleP₁, hleP₂⟩ := ihpdir hΔ W hwρ hP₁ hP₂
+  obtain ⟨P, hwP, hP, hleP₁, hleP₂⟩ := ihpdir hAdm hP₁ hP₂
   obtain ⟨k, A', a', x', y', rfl⟩ := hleP₁.pair_ub
   obtain ⟨_, _, hx₁, _⟩ := hleP₁.pair_decomp hΔ
   obtain ⟨_, _, _, hy₂⟩ := hleP₂.pair_decomp hΔ
@@ -3750,7 +3352,7 @@ theorem sound_fst_snd_to {Γ : List Term} {A B p : Term} {u v : Bool}
   exact (hlex.trans hΔ hx₁).pair_mk hΔ (hley.trans hΔ hy₂) hwf.1
     hAP.symm (hAP.defeqDF (ihpty.pair_name hAdm hP).symm)
 
-/-- The four conclusions, in one induction over every rule; `design.md`
+/-- The three conclusions, in one induction over every rule; `design.md`
 §5 says why they cannot be separated. -/
 theorem IsDefEq.sound {Γ : List Term} {t t' A : Term}
     (hΓ : ⊢ Γ) (H : Γ ⊢ t ≡ t' : A) : Sound Γ t t' A := by
@@ -3758,125 +3360,124 @@ theorem IsDefEq.sound {Γ : List Term} {t t' A : Term}
   -- structural rules: no stage or valuation changes, so these are pure
   -- bookkeeping on the two conclusions
   | @symm _ _ _ _ hs ih =>
-    have ⟨he, hd, hpL, hpR⟩ := ih hΓ
-    exact ⟨he.symm, hd.of_eq hs he, hpR, hpL⟩
+    obtain ⟨he, hd, hD⟩ := ih hΓ
+    exact ⟨he.symm, hd.of_eq hs he.diag, hD.of_eq he.diag⟩
   | trans _ _ ih₁ ih₂ =>
-    have ⟨he₁, hd₁, hp₁, _⟩ := ih₁ hΓ
-    have ⟨he₂, _, _, hp₂⟩ := ih₂ hΓ
-    exact ⟨he₁.trans he₂, hd₁, hp₁, hp₂⟩
+    obtain ⟨he₁, hd₁, hD₁⟩ := ih₁ hΓ
+    obtain ⟨he₂⟩ := ih₂ hΓ
+    exact ⟨he₁.trans he₂, hd₁, hD₁⟩
   | trans' _ _ ih₁ ih₂ =>
-    have ⟨he₁, hd₁, hp₁, _⟩ := ih₁ hΓ
-    have ⟨he₂, _, _, hp₂⟩ := ih₂ hΓ
-    exact ⟨he₁.trans he₂, hd₁, hp₁, hp₂⟩
-  -- conversion: only the *type*'s interpretation moves, and `SoundEq` of
+    obtain ⟨he₁, hd₁, hD₁⟩ := ih₁ hΓ
+    obtain ⟨he₂⟩ := ih₂ hΓ
+    exact ⟨he₁.trans he₂, hd₁, hD₁⟩
+  -- conversion: only the *type*'s interpretation moves, and `SoundEqAt` of
   -- the two types is exactly what moves it
   | @defeqDF _ _ _ _ _ _ hAB _ ihAB ih =>
-    have ⟨heAB, _, _, _⟩ := ihAB hΓ
-    have ⟨he, hd, hpL, hpR⟩ := ih hΓ
-    exact ⟨he, hd.of_tyEq hAB heAB, hpL, hpR⟩
+    obtain ⟨heAB⟩ := ihAB hΓ
+    obtain ⟨he, hd, hD⟩ := ih hΓ
+    exact ⟨he, hd.of_tyEq hAB heAB.diag, hD⟩
   -- everything below is one rule of the induction, each an independent
   -- obligation; `design.md` §5 says what the induction needs where
   -- the slot's typing is `Adm`'s own, read off at the index by `Adm.lookupCanon`
   | @bvar _ _ _ _ hl hA =>
-    exact ⟨.refl, .bvar hl, trivial, trivial⟩
+    exact ⟨.refl stage_bvar, .bvar hl, dir_bvar hl⟩
   | sort =>
-    exact ⟨(sound_atom Interp.le_sort .sort' .sort).1, soundTy_sort, trivial, trivial⟩
+    exact ⟨.refl stage_sort, soundTy_sort,
+      dir_atom Interp.le_sort (fun h => .sort h) trivial⟩
   | @unit _ r =>
-    exact ⟨(sound_atom Interp.le_unit .sort' (.unit fun x => x)).1, soundTy_unit, trivial, trivial⟩
-  | star =>
-    exact and_pinned (sound_of_bot (fun .bot => rfl) (fun .bot => rfl))
-      trivial trivial (.of_bot (by intro _ _ _ _ _ h; cases h; rfl))
-  -- the lookup, typed: `SoundEq` moves the query's term along `a ≡ a'`,
+    exact ⟨.refl stage_unit, soundTy_unit, dir_atom Interp.le_unit (fun h => .unit h) trivial⟩
+  | @star _ r =>
+    refine ⟨(sound_of_bot (t := .star r) (t' := .star r) (A := .unit r)
+      (fun .bot => rfl) (fun .bot => rfl)).1, .of_bot ?_,
+      dir_of_bot fun .bot => rfl⟩
+    intro _ _ _ _ _ h; cases h; rfl
+  -- the lookup, typed: `SoundEqAt` moves the query's term along `a ≡ a'`,
   -- and `SoundTy` walks the generator chain of `HasType.lam`
   | @appDF _ A u B v f f' a a' hA hB hff' haa' hBinst ihA ihB ihf iha ihBinst =>
     have hΓA : ⊢ (A :: _) := ⟨hΓ, _, hA.hasType.1⟩
-    have ⟨hef, hd_ihf, hpf, hpf'⟩ := ihf hΓ
-    have ⟨hea, hd_iha, hpa, hpa'⟩ := iha hΓ
-    refine ⟨sound_app_eq hff' haa' hd_ihf hef hea, ?_, ⟨.of_sound hd_ihf haa'.hasType.1, hpf, hpa⟩,
-      ⟨.of_sound (hd_ihf.of_eq hff' hef) haa'.hasType.2, hpf', hpa'⟩⟩
-    exact sound_app_dom (ihB hΓA).pin hΓ hA.hasType.1 hB.hasType.1 haa'.hasType.1 hd_iha
-      hff'.hasType.1 hd_ihf (ihBinst hΓ).ty
+    obtain ⟨hef, hd_ihf, hDf⟩ := ihf hΓ
+    obtain ⟨hea, hd_iha, hDa⟩ := iha hΓ
+    refine ⟨sound_app_eq hff' haa' hd_ihf hef hea, ?_, dir_app hDf hDa⟩
+    exact sound_app_dom hΓ hA.hasType.1 hB.hasType.1 haa'.hasType.1 hd_iha
+      hff'.hasType.1 hd_ihf (ihBinst hΓ).ty hDa (ihB hΓA).bundle
   | @lamDF _ A A' u B v body body' hAA' hB hbody hbody' hPi ihA ihB ihbody ihbody' ihPi =>
     have hΓA : ⊢ (A :: _) := ⟨hΓ, _, hAA'.hasType.1⟩
     have hΓA' : ⊢ (A' :: _) := ⟨hΓ, _, hAA'.hasType.2⟩
-    have ⟨heA, hd_ihA, hpA, hpA'⟩ := ihA hΓ
-    refine ⟨sound_lam_eq hAA' heA hd_ihA (ihbody hΓA).eq (ihbody' hΓA').eq, ?_,
-      ⟨hd_ihA.isTypeAt, hpA, (ihbody hΓA).pin⟩,
-      ⟨(hd_ihA.of_eq hAA' heA).isTypeAt, hpA', (ihbody' hΓA').pin'⟩⟩
-    exact sound_lam_dom hΓ hAA'.hasType.1 hB hbody.hasType.1 hd_ihA (ihB hΓA).ty (ihbody hΓA).ty
+    obtain ⟨heA, hd_ihA, hDA⟩ := ihA hΓ
+    have hDb := (ihbody hΓA).bundle
+    refine ⟨sound_lam_eq hAA' heA (ihbody hΓA).eq (ihbody' hΓA').eq, ?_,
+      sound_lam_dir hΓ hAA'.hasType.1 hDA hDb⟩
+    exact sound_lam_dom hAA'.hasType.1 hB hbody.hasType.1 hd_ihA (ihB hΓA).ty
+      (ihB hΓA).bundle (ihbody hΓA).ty hDb
   -- the two halves proved above
   | forallEDF hAA' hB hB' ihA ihB ihB' =>
-    have ⟨heA, hd_ihA, hpA, hpA'⟩ := ihA hΓ
-    have ⟨heB, hd_ihB, hpB, _⟩ := ihB ⟨hΓ, _, hAA'.hasType.1⟩
-    have ⟨heB', hd_ihB', _, hpB'⟩ := ihB' ⟨hΓ, _, hAA'.hasType.2⟩
-    refine ⟨sound_forallE_eq hAA' hB hB' heA hd_ihA heB heB', ?_, ⟨hd_ihA.isTypeAt, hpA, hpB⟩,
-      ⟨(hd_ihA.of_eq hAA' heA).isTypeAt, hpA', hpB'⟩⟩
+    obtain ⟨heA, hd_ihA, hDA⟩ := ihA hΓ
+    obtain ⟨heB, hd_ihB, hDB⟩ := ihB ⟨hΓ, _, hAA'.hasType.1⟩
+    obtain ⟨heB'⟩ := ihB' ⟨hΓ, _, hAA'.hasType.2⟩
+    refine ⟨sound_forallE_eq hAA' hB hB' heA heB heB', ?_,
+      sound_forallE_dir hΓ hAA'.hasType.1 hB.hasType.1 hDA (.mk hDB heB.stage)⟩
     exact .of_sort (sound_forallE_typedAt hd_ihA hd_ihB hAA'.hasType.1)
       (.forallE hAA'.hasType.1 hB.hasType.1)
   -- Σ now has real rules, mirroring Π, so these are no longer vacuous
   | sigmaDF hAA' hB hB' ihA ihB ihB' =>
-    have ⟨heA, hd_ihA, hpA, hpA'⟩ := ihA hΓ
-    have ⟨heB, hd_ihB, hpB, _⟩ := ihB ⟨hΓ, _, hAA'.hasType.1⟩
-    have ⟨heB', hd_ihB', _, hpB'⟩ := ihB' ⟨hΓ, _, hAA'.hasType.2⟩
-    refine ⟨sound_sigma_eq hAA' hB hB' heA hd_ihA heB heB', ?_, ⟨hd_ihA.isTypeAt, hpA, hpB⟩,
-      ⟨(hd_ihA.of_eq hAA' heA).isTypeAt, hpA', hpB'⟩⟩
+    obtain ⟨heA, hd_ihA, hDA⟩ := ihA hΓ
+    obtain ⟨heB, hd_ihB, hDB⟩ := ihB ⟨hΓ, _, hAA'.hasType.1⟩
+    obtain ⟨heB'⟩ := ihB' ⟨hΓ, _, hAA'.hasType.2⟩
+    refine ⟨sound_sigma_eq hAA' hB hB' heA heB heB', ?_,
+      sound_sigma_dir hΓ hAA'.hasType.1 hB.hasType.1 hDA (.mk hDB heB.stage)⟩
     exact .of_sort (sound_sigma_typedAt hd_ihA hd_ihB hAA'.hasType.1)
       (.sigma hAA'.hasType.1 hB.hasType.1)
   | @pairDF _ A A' u B v B' a a' b b' hAA' hB hB' haa' hbb' hBa hSg
       ihA ihB ihB' iha ihb ihBa ihSg =>
     have hΓA : ⊢ (A :: _) := ⟨hΓ, _, hAA'.hasType.1⟩
     have hΓA' : ⊢ (A' :: _) := ⟨hΓ, _, hAA'.hasType.2⟩
-    have ⟨heA, hd_ihA, hpA, hpA'⟩ := ihA hΓ
-    have ⟨_, hd_ihB, hpB, _⟩ := ihB hΓA
-    have ⟨_, hd_ihB', _, hpB'⟩ := ihB' hΓA'
-    have ⟨hea, hd_iha, hpa, hpa'⟩ := iha hΓ
-    have ⟨_, hd_ihb, hpb, hpb'⟩ := ihb hΓ
-    refine ⟨?_, ?_, ⟨hd_ihA.isTypeAt, hpA, hpB, hpa, hpb⟩,
-      ⟨(hd_ihA.of_eq hAA' heA).isTypeAt, hpA', hpB', hpa', hpb'⟩⟩
-    · exact sound_pair_eq hAA' haa' hB.hasType.1 hB'.hasType.2 heA hea (ihb hΓ).eq (ihB hΓA).eq
-        (ihB' hΓA').eq
-    exact sound_pair_dom hΓ hAA'.hasType.1 hB.hasType.1 haa'.hasType.1 hbb'.hasType.1 hpB hd_ihA
-      hd_iha hd_ihb (ihB hΓA).ty
-  | fstDF hA hB _ _ _ ih =>
-    have ⟨he, hd, hp, hp'⟩ := ih hΓ
-    exact and_pinned (sound_fst he hd) hp hp' (sound_fst_dom hd)
+    obtain ⟨heA, hd_ihA, hDA⟩ := ihA hΓ
+    obtain ⟨heB, hd_ihB, hDB⟩ := ihB hΓA
+    obtain ⟨heB'⟩ := ihB' hΓA'
+    obtain ⟨hea, hd_iha, hDa⟩ := iha hΓ
+    obtain ⟨heb, hd_ihb, hDb⟩ := ihb hΓ
+    refine ⟨sound_pair_eq hAA' haa' heA hea heb heB heB', ?_, dir_pair hDA hDB hDa hDb⟩
+    exact sound_pair_dom hΓ hAA'.hasType.1 hB.hasType.1 haa'.hasType.1 hbb'.hasType.1 hd_ihA
+      hd_iha hd_ihb (ihB hΓA).ty hDA hDa (ihB hΓA).bundle
+  | fstDF _ _ _ _ _ ih =>
+    obtain ⟨he, hd, hD⟩ := ih hΓ
+    exact ⟨(sound_fst he hd).1, sound_fst_dom hd, dir_fst hD⟩
   | @sndDF _ A u B v p p' hA hB hpp' hBfst ihA ihB ihp ihBfst =>
     have hΓA : ⊢ (A :: _) := ⟨hΓ, _, hA.hasType.1⟩
     have hfst := fstDF hA hB hpp'.hasType.1
-    have ⟨hep, hd_ihp, hpp, hpp2⟩ := ihp hΓ
-    refine ⟨sound_snd_eq hA hB hpp' hd_ihp hep, ?_, ⟨.of_sound hd_ihp hfst, hpp⟩, ⟨?_, hpp2⟩⟩
-    · exact sound_snd_dom (ihB hΓA).pin hΓ hA hB hfst (sound_fst_dom hd_ihp) hd_ihp (ihBfst hΓ).ty
-    exact .of_sound (hd_ihp.of_eq hpp' hep) (fstDF hA hB hpp'.hasType.2)
+    obtain ⟨hep, hd_ihp, hD⟩ := ihp hΓ
+    refine ⟨sound_snd_eq hA hB hpp' hd_ihp hep, ?_, dir_snd hD⟩
+    exact sound_snd_dom hΓ hA hB hfst (sound_fst_dom hd_ihp) hd_ihp (ihBfst hΓ).ty
+      (dir_fst hD) (ihB hΓA).bundle
   -- padded with typings of both sides, so `SoundTy` is the IH for the
-  -- left-hand side and only `SoundEq` has content
+  -- left-hand side and only `SoundEqAt` has content
   | @beta _ A u e B e' hA hbe he' hredex _ ihA ihe ihe' ihredex ihrhs =>
     have hΓA : ⊢ (A :: _) := ⟨hΓ, _, hA.hasType.1⟩
-    refine ⟨?_, (ihredex hΓ).ty, (ihredex hΓ).pin, (ihrhs hΓ).pin⟩
-    exact sound_beta (ihe hΓA).pin hΓ hA.hasType.1 hbe.hasType.1 he'.hasType.1 (ihA hΓ).ty
-      (ihe' hΓ).ty
+    refine ⟨.of_diag ?_ (ihredex hΓ).eq.stage, (ihredex hΓ).ty, (ihredex hΓ).dir⟩
+    exact sound_beta hΓ hA.hasType.1 hbe.hasType.1 he'.hasType.1 (ihA hΓ).ty
+      (ihe' hΓ).ty (ihe hΓA).bundle (ihe' hΓ).dir
   | @eta _ A B e he hexp ihe ihexp =>
     obtain ⟨v, hPi⟩ := he.isType hΓ
     obtain ⟨u, hA⟩ := hPi.forallE_dom
-    refine ⟨fun Δ σ ρ hAdm m => ?_, (ihexp hΓ).ty, (ihexp hΓ).pin, (ihe hΓ).pin⟩
+    refine ⟨.of_diag (fun Δ σ ρ hAdm m => ?_) (ihexp hΓ).eq.stage, (ihexp hΓ).ty,
+      (ihexp hΓ).dir⟩
     refine ⟨fun h => ?_, fun h => ?_⟩
-    · exact sound_eta_to hΓ hA he.hasType.1 (ihe hΓ).ty hAdm h
+    · exact sound_eta_to hΓ hA he.hasType.1 (ihe hΓ).ty (ihe hΓ).dir hAdm h
     · exact sound_eta_of hΓ hA (ihe hΓ).ty hAdm h
   | @unit_eta _ _ r _ ih =>
-    refine and_pinned (sound_of_bot_at ?_ ?_ ?_) trivial (ih hΓ).pin (.of_bot ?_)
+    refine ⟨(sound_of_bot_at (A := .unit r) ?_ ?_ ?_).1, .of_bot ?_, dir_of_bot fun .bot => rfl⟩
     · refine (sound_of_bot (t := .star r) (t' := .star r) (A := .unit r) ?_ ?_).2
       · exact fun .bot => rfl
       · exact fun .bot => rfl
     · intro _ _ _ _ _ h; cases h; rfl
     · intro _ _ _ hAdm _ h; exact h.eq_bot_of_unit (ih hΓ).ty hAdm
     · intro _ _ _ _ _ h; cases h; rfl
-  -- unblocked by the Σ rules: `fst` now reads the first component off a
-  -- pair shape, so the two sides really can have the same approximants
   -- the β-rules of Σ: the projection's approximants are the component's,
   -- and the typing then comes from the component's by `SoundTy.of_eq`
   | @pair_fst _ A u B v a b hA hB ha hb hfst ihA _ iha _ ihlhs =>
     have he := sound_pair_fst (B := B) (b := b) hA.hasType.1 ha.hasType.1
       (ihA hΓ).ty (iha hΓ).ty
-    exact ⟨he, (ihlhs hΓ).ty, (ihlhs hΓ).pin, (iha hΓ).pin⟩
+    exact ⟨.of_diag he (ihlhs hΓ).eq.stage, (ihlhs hΓ).ty, (ihlhs hΓ).dir⟩
   | @pair_snd _ A u B v a b hA hB ha hb hsnd ihA ihB iha ihb ihlhs =>
     -- `snd`'s rule is a query at `fst`, so this case needs the β-rule for
     -- `fst` as well, which its own premises give
@@ -3885,99 +3486,90 @@ theorem IsDefEq.sound {Γ : List Term} {t t' A : Term}
     have hfst := pair_fst hA.hasType.1 hB.hasType.1 ha.hasType.1 hb.hasType.1
       (fstDF hA.hasType.1 hB.hasType.1 hpair)
     have he := sound_pair_snd (B := B) (v := v) hΓ hA.hasType.1 hB.hasType.1
-      ha.hasType.1 (ihB ⟨hΓ, _, hA.hasType.1⟩).pin hfst (ihA hΓ).ty (iha hΓ).ty (ihb hΓ).ty
-    exact ⟨he, (ihlhs hΓ).ty, (ihlhs hΓ).pin, (ihb hΓ).pin⟩
-  | @fst_snd Γ p A B hp hpair ihp ihpair =>
+      ha.hasType.1 hfst (ihA hΓ).ty (iha hΓ).ty (ihb hΓ).ty (iha hΓ).dir
+    exact ⟨.of_diag he (ihlhs hΓ).eq.stage, (ihlhs hΓ).ty, (ihlhs hΓ).dir⟩
+  | @fst_snd Γ A u B v p hA hB hp hpair _ ihB ihp ihpair =>
     -- both directions of Σ's η, against the one condition the subject's
     -- syntax does not give: a pair-approximant's name is the subject's
     -- own first projection (`SoundTy.pair_name`, `design.md` §6)
-    obtain ⟨hAty, hpb, hpB, hpa⟩ := (ihpair hΓ).pin
-    obtain ⟨_, hSg⟩ := hp.isType hΓ
-    obtain ⟨u, hA⟩ := hSg.sigma_dom
-    obtain ⟨v, hB⟩ := hSg.sigma_cod
-    have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hA⟩
-    have he : SoundEq Γ (.pair A B (.fst p) (.snd p)) p := by
+    have hΓA : ⊢ (A :: Γ) := ⟨hΓ, _, hA.hasType.1⟩
+    have he : SoundEqAt Γ (.pair A B (.fst p) (.snd p)) p := by
       intro Δ σ ρ hAdm m
       -- a pair-approximant's name is the subject's own first projection,
       -- because the saturated one names it (`design.md` §6)
-      exact ⟨sound_fst_snd_to hA hB hp (ihp hΓ).ty hAdm,
-        sound_fst_snd_of hΓ hA hB hp (ihp hΓ).ty hAdm⟩
-    exact ⟨he, (ihpair hΓ).ty, (ihpair hΓ).pin, (ihp hΓ).pin⟩
+      exact ⟨sound_fst_snd_to hA.hasType.1 hB.hasType.1 hp (ihp hΓ).ty (ihp hΓ).dir hAdm,
+        sound_fst_snd_of hA.hasType.1 hB.hasType.1 hp (ihp hΓ).ty (ihB hΓA).bundle hAdm⟩
+    exact ⟨.of_diag he (ihpair hΓ).eq.stage, (ihpair hΓ).ty, (ihpair hΓ).dir⟩
   | nat =>
-    exact ⟨(sound_atom Interp.le_nat .sort' .nat).1, soundTy_nat, trivial, trivial⟩
+    exact ⟨.refl stage_nat, soundTy_nat,
+      dir_atom Interp.le_nat (fun h => .nat h) trivial⟩
   | zero =>
-    exact ⟨(sound_atom Interp.le_zero .nat' .zero).1, soundTy_zero, trivial, trivial⟩
+    exact ⟨.refl stage_zero, soundTy_zero,
+      dir_atom Interp.le_zero (fun h => .zero h) trivial⟩
   | succDF _ ih =>
-    have ⟨he, hd, hp, hp'⟩ := ih hΓ
-    exact and_pinned_filter (sound_succ he hd) hp hp'
-      (fun ha => TShape.not_binder_of_le ha.le_nat id)
-      (.of_nat (sound_succ he hd).2) soundTy_nat
+    obtain ⟨he, hd, hD⟩ := ih hΓ
+    exact .of_filter (sound_succ he hd) (fun ha => TShape.not_binder_of_le ha.le_nat id)
+      (.of_nat (sound_succ he hd).2) soundTy_nat (dir_succ hD)
   | @natCaseDF _ v C C' M M' a a' b b' hCC' hMM' haa' hbb' hCM ihC ihM iha ihb ihCM =>
     have hΓN : ⊢ (.nat :: _) := ⟨hΓ, _, .nat⟩
-    have ⟨heM, hd_ihM, hpM, hpM'⟩ := ihM hΓ
-    have ⟨_, hd_ihC, hpC, hpC'⟩ := ihC hΓN
-    have ⟨_, hd_iha, hpa, hpa'⟩ := iha hΓ
-    have ⟨_, hd_ihb, hpb, hpb'⟩ := ihb hΓN
-    refine ⟨sound_natCase hMM' heM hd_ihM (iha hΓ).eq (ihb hΓN).eq, ?_,
-      ⟨hd_ihM.typedAt, hpM, hpa, hpb⟩, ⟨(hd_ihM.of_eq hMM' heM).typedAt, hpM', hpa', hpb'⟩⟩
-    exact sound_natCase_dom hΓ (ihC hΓN).pin hCC'.hasType.1 haa'.hasType.1 hbb'.hasType.1
-      (ihCM hΓ).ty (iha hΓ).ty (ihb hΓN).ty hMM'.hasType.1 hd_ihM
+    obtain ⟨heM, hd_ihM, hDM⟩ := ihM hΓ
+    obtain ⟨heC⟩ := ihC hΓN
+    obtain ⟨hea, hd_iha, hDa⟩ := iha hΓ
+    have hDb := (ihb hΓN).bundle
+    have hMty := hd_ihM.typedAt
+    refine ⟨sound_natCase hMM' heM hea (ihb hΓN).eq, ?_,
+      dir_natCase hΓ hMty hDM hDa hDb⟩
+    exact sound_natCase_dom hΓ hCC'.hasType.1 haa'.hasType.1 hbb'.hasType.1
+      (ihCM hΓ).ty (iha hΓ).ty (ihb hΓN).ty hd_ihM hDM heC.stage
   -- the computation rules again: padded, so `SoundTy` is an IH
   | natCase_zero _ _ _ _ _ iha _ ihredex =>
-    exact ⟨sound_natCase_zero, (ihredex hΓ).ty, (ihredex hΓ).pin, (iha hΓ).pin⟩
+    exact ⟨.of_diag sound_natCase_zero (ihredex hΓ).eq.stage, (ihredex hΓ).ty, (ihredex hΓ).dir⟩
   | @natCase_succ _ C v n a b _ hn _ hb _ _ _ ihn _ ihb ihredex ihrhs =>
-    refine ⟨?_, (ihredex hΓ).ty, (ihredex hΓ).pin, (ihrhs hΓ).pin⟩
-    exact sound_natCase_succ (ihb ⟨hΓ, _, .nat⟩).pin hΓ hn.hasType.1 hb.hasType.1 (ihn hΓ).ty
+    refine ⟨.of_diag ?_ (ihredex hΓ).eq.stage, (ihredex hΓ).ty, (ihredex hΓ).dir⟩
+    exact sound_natCase_succ hΓ hn.hasType.1 hb.hasType.1
+      (sound_succ (ihn hΓ).eq (ihn hΓ).ty).2 (ihn hΓ).dir
+      (ihb ⟨hΓ, _, .nat⟩).eq.stage
   | @YDF _ A A' u b b' hAA' hb hb' ihA ihb ihb' =>
     have hΓA : ⊢ (A :: _) := ⟨hΓ, _, hAA'.hasType.1⟩
-    have hΓA' : ⊢ (A' :: _) := ⟨hΓ, _, hAA'.hasType.2⟩
     have hYY' : _ ⊢ .Y A b ≡ .Y A' b' : A := .YDF hAA' hb hb'
-    have ⟨heA, hd_ihA, hpA, hpA'⟩ := ihA hΓ
-    have htyA' := hd_ihA.of_eq hAA' heA
-    have htyb' := (ihb' hΓA').ty.of_eq hb' (ihb' hΓA').eq
-    refine ⟨?_, ?_, ⟨hd_ihA.isTypeAt, hpA, (ihb hΓA).pin⟩,
-      ⟨(hd_ihA.of_eq hAA' heA).isTypeAt, hpA', (ihb' hΓA').pin'⟩⟩
-    · exact sound_Y_eq hΓ hAA' hYY' hb hb' heA hd_ihA (ihb hΓA).ty (ihb hΓA).eq htyb'
-        (ihb' hΓA').eq.symm
+    obtain ⟨heA, hd_ihA, hDA⟩ := ihA hΓ
+    refine ⟨sound_Y_eq hAA' hYY' heA (ihb hΓA).eq (ihb' ⟨hΓ, _, hAA'.hasType.2⟩).eq, ?_,
+      dir_Y hDA (ihb hΓA).dir⟩
     exact sound_Y_dom hΓ hAA'.hasType.1 hYY'.hasType.1 hd_ihA hb.hasType.1 (ihb hΓA).ty
   | @Y_unfold _ A u b hA hb hY hunf ihA ihb ihY ihrhs =>
-    refine ⟨?_, (ihY hΓ).ty, (ihY hΓ).pin, (ihrhs hΓ).pin⟩
-    exact sound_Y_unfold hΓ (ihb ⟨hΓ, _, hA.hasType.1⟩).pin hA.hasType.1 hb.hasType.1 hY.hasType.1
-      (ihA hΓ).ty (ihY hΓ).ty
+    refine ⟨.of_diag ?_ (ihY hΓ).eq.stage, (ihY hΓ).ty, (ihY hΓ).dir⟩
+    exact sound_Y_unfold hΓ hA.hasType.1 hb.hasType.1 hY.hasType.1
+      (ihA hΓ).ty (ihY hΓ).ty (ihY hΓ).dir
   | idDF hAA' haa' hbb' ihA iha ihb =>
-    exact and_pinned_filter (sound_id hAA' haa' hbb') trivial trivial
+    exact .of_filter (sound_id hAA' haa' hbb')
       (fun ha => TShape.not_binder_of_le ha.le_sort id)
       (.id hAA'.hasType.1 haa'.hasType.1 hbb'.hasType.1) soundTy_sort
+      (dir_id hAA'.hasType.1 haa'.hasType.1 hbb'.hasType.1)
   | reflDF hA haa' hid _ iha =>
-    exact and_pinned_filter (sound_refl hA haa' hid) trivial
-      trivial (fun ha => TShape.not_binder_of_le ha.le_id id)
+    refine .of_filter (sound_refl hA haa' hid) (fun ha => TShape.not_binder_of_le ha.le_id id)
       .refl (.of_sort (sound_id hA haa' haa').2
-        (.id hA haa'.hasType.1 haa'.hasType.1))
+        (.id hA haa'.hasType.1 haa'.hasType.1)) dir_refl
   | @trDF _ A A' u a a' b b' v C C' X X' r H H' hAA' haa' hbb' hC hC' hXX' hHH' hCb hid
       ihA iha ihb ihC ihC' ihX ihH =>
     have hΓA : ⊢ (A :: _) := ⟨hΓ, _, hAA'.hasType.1⟩
     have hΓA' : ⊢ (A' :: _) := ⟨hΓ, _, hAA'.hasType.2⟩
-    have ⟨heA, hd_ihA, hpA, hpA'⟩ := ihA hΓ
-    have ⟨_, hd_iha, hpa, hpa'⟩ := iha hΓ
-    have ⟨_, hd_ihb, hpb, hpb'⟩ := ihb hΓ
-    have ⟨_, hd_ihC, hpC, _⟩ := ihC hΓA
-    have ⟨_, hd_ihC', _, hpC'⟩ := ihC' hΓA'
-    have ⟨_, hd_ihX, hpX, hpX'⟩ := ihX hΓ
-    have ⟨_, hd_ihH, hpH, hpH'⟩ := ihH hΓ
-    refine ⟨?_, ?_, ⟨hd_ihA.isTypeAt, hpA, hpa, hpb, hpC, hpX⟩,
-      ⟨(hd_ihA.of_eq hAA' heA).isTypeAt, hpA', hpa', hpb', hpC', hpX'⟩⟩
-    · exact sound_tr_eq hΓ hAA' haa' hbb' hC hC' hXX' hHH' heA (iha hΓ).eq (ihb hΓ).eq
-        (ihC hΓA).eq (ihC' hΓA').eq (ihX hΓ).eq
-    exact sound_tr_dom hΓ hpC hAA'.hasType.1 haa'.hasType.1 hbb'.hasType.1 hC.hasType.1
-      hXX'.hasType.1 hHH'.hasType.1 (ihb hΓ).ty
+    obtain ⟨heA, hd_ihA, hDA⟩ := ihA hΓ
+    obtain ⟨hea, _, hDa⟩ := iha hΓ
+    obtain ⟨heb, _, hDb⟩ := ihb hΓ
+    obtain ⟨heC, _, hDC⟩ := ihC hΓA
+    obtain ⟨heC'⟩ := ihC' hΓA'
+    obtain ⟨heX, _, hDX⟩ := ihX hΓ
+    refine ⟨sound_tr_eq hΓ hAA' haa' hbb' hC hC' hXX' hHH' heA hea heb heC heC' heX, ?_,
+      dir_tr hAA'.hasType.1 hbb'.hasType.1 hDA hDa hDb hDC hDX⟩
+    exact sound_tr_dom hΓ hAA'.hasType.1 haa'.hasType.1 hbb'.hasType.1 hC.hasType.1
+      hXX'.hasType.1 hHH'.hasType.1 hDb
   | @tr_refl _ A u a v C X r hA ha hC hx htr ihA iha ihC ihx ihtr =>
-    refine ⟨?_, (ihtr hΓ).ty, (ihtr hΓ).pin, (ihx hΓ).pin⟩
-    exact sound_tr_refl_eq (ihC ⟨hΓ, _, hA⟩).pin hΓ hA ha hC (iha hΓ).ty (ihC ⟨hΓ, _, hA⟩).ty
-      (ihx hΓ).ty
+    refine ⟨.of_diag ?_ (ihtr hΓ).eq.stage, (ihtr hΓ).ty, (ihtr hΓ).dir⟩
+    exact sound_tr_refl_eq hΓ hA ha hC (iha hΓ).ty (ihC ⟨hΓ, _, hA⟩).ty
+      (ihx hΓ).ty (iha hΓ).dir
   -- both sides are typed at a proposition, so both collapse to `⊥`
   | proofIrrel _ _ _ ih₁ ih₂ ih₃
-  refine and_pinned (sound_of_bot_at (ih₂ hΓ).ty.typedAt ?_ ?_) (ih₂ hΓ).pin (ih₃ hΓ).pin
-    (.of_bot ?_)
+  refine ⟨(sound_of_bot_at (ih₂ hΓ).ty.typedAt ?_ ?_).1, .of_bot ?_, (ih₂ hΓ).dir⟩
   · intro _ _ _ hAdm _ h
     exact h.eq_bot_of_prop (ih₁ hΓ).ty (ih₂ hΓ).ty hAdm
   · intro _ _ _ hAdm _ h

@@ -185,8 +185,6 @@ def Term.subst : Term → Subst → Term
   | .tr r A a b C x h, σ =>
     .tr r (A.subst σ) (a.subst σ) (b.subst σ) (C.subst σ.lift) (x.subst σ) (h.subst σ)
 
-@[simp] theorem id_lift : Subst.id.lift = .id := by funext i; cases i <;> rfl
-
 @[simp] theorem subst_id {e : Term} : e.subst .id = e := by
   induction e <;> simp! [*]; rfl
 
@@ -213,16 +211,6 @@ theorem subst_subst {e : Term} : (e.subst σ).subst σ' = subst e (.comp σ σ')
 
 @[simp] theorem Subst.id_comp {σ : Subst} : Subst.id.comp σ = σ := by
   funext i; rfl
-
-@[simp] theorem Subst.comp_id {σ : Subst} : σ.comp .id = σ := by
-  funext i; exact subst_id
-
-theorem Subst.comp_assoc {σ τ υ : Subst} : (σ.comp τ).comp υ = σ.comp (τ.comp υ) := by
-  funext i; exact subst_subst
-
-/-- Re-indexing the domain commutes with post-composition. -/
-theorem Subst.lift_l_comp {σ τ : Subst} {l : Lift} :
-    (σ.comp τ).lift_l l = (σ.lift_l l).comp τ := rfl
 
 theorem lift_subst {e : Term} : e.lift.subst σ = e.subst σ.tail := by
   rw [lift, subst_lift', ← Subst.tail_eq_lift_l]
