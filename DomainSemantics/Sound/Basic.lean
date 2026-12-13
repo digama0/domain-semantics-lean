@@ -33,6 +33,27 @@ theorem Sound.bvar (hl : Lookup Γ i A) : Sound Γ (.bvar i) (.bvar i) A := by
   · have ⟨T, hT, _, hRT⟩ := hA.lookup hl
     exact ⟨_, T, .bvar (.refl hA.ctx (hA.wf _)), hx.bvar_le (hA.wf _), hT, hRT⟩
 
+/-- Semantic typing from realizers of the atomic observations. -/
+theorem SoundTy.of_atom (H : ∀ {Δ σ ρ}, Adm Δ Γ σ σ ρ → ∀ {x}, x.Atomic → Interp Δ σ ρ t x →
+      ∃ y T, Interp Δ σ ρ t y ∧ x.LE Δ y ∧ Interp Δ σ ρ A T ∧
+        HasType Δ (t.subst σ) (A.subst σ) y T) :
+    SoundTy Γ t A := fun _ _ _ hA x hx => by
+  induction x with
+  | bot => exact ⟨_, _, .bot, .bot .bot, .bot, .bot⟩
+  | join x₁ x₂ ih₁ ih₂ =>
+    have hj := hx.wf
+    let .join h₁ h₂ e₁ e₂ := hj
+    have ⟨y₁, T₁, hy₁, hxy₁, hT₁, hyT₁⟩ := ih₁ (hx.le hA.ctx (.inl (.refl hA.ctx h₁) hj))
+    have ⟨y₂, T₂, hy₂, hxy₂, hT₂, hyT₂⟩ := ih₂ (hx.le hA.ctx (.inr (.refl hA.ctx h₂) hj))
+    have hw₁ := hyT₁.wf; have hw₂ := hyT₂.wf
+    have hT₁w := hT₁.wf; have hT₂w := hT₂.wf
+    refine ⟨_, _, hy₁.sup hy₂, .join ?_ ?_ e₁ e₂, hT₁.sup hT₂, .sup ?_ ?_⟩
+    · exact hxy₁.trans hA.ctx (.le_sup_left hA.ctx hw₁ hw₂)
+    · exact hxy₂.trans hA.ctx (.le_sup_right hA.ctx hw₁ hw₂)
+    · exact hyT₁.mono hA.ctx (.le_sup_left hA.ctx hT₁w hT₂w)
+    · exact hyT₂.mono hA.ctx (.le_sup_right hA.ctx hT₁w hT₂w)
+  | _ => exact H hA trivial hx
+
 /-! ## Constants -/
 
 /-- The constants: the formers without subterms. -/

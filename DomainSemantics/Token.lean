@@ -359,6 +359,9 @@ def rows (A t : Term) (w : Token) : Token → Token
   | join x y => join (rows A t w x) (rows A t w y)
   | y => row A t w y
 
+theorem rows_of_atomic (h : y.Atomic) : rows A t w y = row A t w y := by
+  cases y <;> first | rfl | cases h
+
 theorem lefts_eq_bot : lefts x = bot ↔ x = bot := by cases x <;> simp [lefts]
 
 theorem rights_eq_bot : rights x = bot ↔ x = bot := by cases x <;> simp [rights]

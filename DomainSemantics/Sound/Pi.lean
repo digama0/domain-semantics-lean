@@ -59,3 +59,60 @@ theorem Sound.forallEDF (hA : Γ ⊢ A ≡ A' : .sort u) (hB : A::Γ ⊢ B ≡ B
   | forallE_accept _ hT hw hT' hv hne e
   have ⟨hu, _⟩ := e.1.wf.2.rows_inv hne
   exact hne (hv.eq_bot (sB.ty.noAccept (h.push hA.hasType.1 hu hT hT hw) hT'))
+
+/-! ## λ -/
+
+/-- One direction of the agreement of two λs. -/
+theorem Interp.lam_of (hA : Γ ⊢ A ≡ A' : .sort u) (eA : SoundEq Γ A A')
+    (eb : SoundEq (A::Γ) b b') (h : Adm Δ Γ σ σ' ρ) (hx : Interp Δ σ ρ (.lam A b) x) :
+    Interp Δ σ' ρ (.lam A' b') x := by
+  generalize e : Term.lam A b = t at hx
+  induction hx with cases e
+  | bot => exact .bot
+  | join _ _ hx hy ih₁ ih₂ => exact .join (ih₁ h rfl) (ih₂ h rfl) hx hy
+  | lam s hT hw hle hb hy
+  have hA₁ := hA.subst' h.ctx h.stage
+  let ⟨hD, _, hDA⟩ := s
+  have hu := IsDefEq.defeqDF hDA hD.hasType.2
+  have h' := h.push hA.hasType.1 hu hT ((eA h.right).2 ((eA h).1 hT)) hw
+  refine .lam (s.trans ⟨hu, _, hA₁⟩) ((eA h).1 hT) ?_ hle ((eb h').1 hb) hy
+  exact hw.move h.ctx ⟨.defeqDF hA₁ hu, _, hA₁.symm⟩
+
+/-- The rows of `λ` at an argument, for an observation of the body. -/
+theorem Interp.lam_rows (hΔ : ⊢ Δ) (s : Same Δ D u' (A.subst σ) u) (hT : Interp Δ σ ρ A T)
+    (hw : HasType Δ u (A.subst σ) w T) (hle : w.LE Δ w')
+    (hb : Interp Δ (σ.cons u) (ρ.push w) b z) : Interp Δ σ ρ (.lam A b) (rows D u' w' z) := by
+  induction z with
+  | bot => exact .bot
+  | join z₁ z₂ ih₁ ih₂ =>
+    have hj := hb.wf
+    let .join h₁ h₂ e₁ e₂ := hj
+    refine .join (ih₁ ?_) (ih₂ ?_) (mt rows_eq_bot.1 e₁) (mt rows_eq_bot.1 e₂)
+    · exact hb.le hΔ (.inl (.refl hΔ h₁) hj)
+    · exact hb.le hΔ (.inr (.refl hΔ h₂) hj)
+  | _ => exact .lam s hT hw hle hb trivial
+
+theorem Sound.lamDF (hΓ : ⊢ Γ) (hA : Γ ⊢ A ≡ A' : .sort u) (hb : A::Γ ⊢ b ≡ b' : B)
+    (sA : Sound Γ A A' (.sort u)) (sb : Sound (A::Γ) b b' B) (sb' : Sound (A'::Γ) b b' B) :
+    Sound Γ (.lam A b) (.lam A' b') (.forallE A B) := by
+  refine ⟨fun _ _ _ _ h _ => ⟨(·.lam_of hA sA.eq sb.eq h), ?_⟩, .of_atom fun h _ hx hl => ?_⟩
+  · exact (·.lam_of hA.symm sA.eq.symm sb'.eq.symm h.symm)
+  cases hl with
+  | bot | join => cases hx
+  | lam s hT hw hle hbody hy
+  have hΔ := h.ctx
+  have hAσ := hA.hasType.1.subst hΔ h.stage
+  let ⟨hD, _, hDA⟩ := s
+  have hu := IsDefEq.defeqDF hDA hD.hasType.2
+  have ⟨z, T', hz, hyz, hT', hzT⟩ := sb.ty (h.push hA.hasType.1 hu hT hT hw) hbody
+  have hne : z ≠ .bot := fun e => hy.ne_bot (e ▸ hyz).eq_bot
+  have hlam := (IsDefEq.lamDF₀ hΓ hA hb).hasType.1.subst hΔ h.stage
+  have hbσ := hb.hasType.1.subst (Γ₀ := _ :: _) ⟨hΔ, _, hAσ⟩ (h.stage.lift hA.hasType.1 hAσ)
+  have hβ := IsDefEq.beta₀ hΔ hbσ hu
+  simp only [inst_lift_cons] at hβ
+  have hr := WF.rows hu hw.wf hz.wf
+  have hT₁ := Interp.forallE_accept (Same.refl hΔ hlam) hT hw hT'
+    (hzT.move hΔ ⟨hβ, hβ.isType hΔ⟩) hne (Equiv.refl hΔ hr)
+  refine ⟨_, _, .lam_rows hΔ (Same.refl hΔ hu) hT hw (.refl hΔ hw.wf) hz, ?_, hT₁, ?_⟩
+  · exact rows_of_atomic hy ▸ LE.rows s hle hyz
+  · exact .accept (.refl hΔ (.accept hlam hr))
