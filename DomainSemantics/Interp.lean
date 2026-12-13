@@ -34,6 +34,9 @@ def Env.lift_l (l : Lift) (ρ : Env) : Env := fun i => ρ (l.liftVar i)
 theorem Env.lift_l_cons {ρ : Env} : (ρ.lift_l l).cons w = (ρ.cons w).lift_l l.cons :=
   funext fun | 0 | _+1 => rfl
 
+/-- Every token of the environment is well formed. -/
+def Env.WF (Δ : List Term) (ρ : Env) : Prop := ∀ i, (ρ i).WF Δ
+
 /-- Environments are ordered pointwise. -/
 def Env.LE (Δ : List Term) (ρ ρ' : Env) : Prop := ∀ i, Token.LE Δ (ρ i) (ρ' i)
 
@@ -533,5 +536,16 @@ theorem subst_iff (hΔ : ⊢ Δ) :
     | Y _ hw _ _ ihA ihY ihb => exact .Y (ihA g rfl) hw (ihY g rfl) (ihb (g.cons hΔ hw.wf) rfl)
     | tr _ hb _ hw hyw ihX ihb ihC =>
       exact .tr (ihX g rfl) (ihb g rfl) (ihC (g.cons hΔ hb.wf) rfl) hw hyw
+
+/-- Instantiation: an observation of `b.inst a` is an observation of `b` with the bound
+variable read at a single observation of `a`. -/
+theorem inst_iff (hΔ : ⊢ Δ) (hρ : Env.WF Δ ρ) :
+    Interp Δ σ ρ (b.inst a) x ↔
+    ∃ w, Interp Δ σ ρ a w ∧ Interp Δ (σ.cons (a.subst σ)) (ρ.cons w) b x := by
+  have e : (Subst.one a).comp σ = σ.cons (a.subst σ) := by simp [Subst.cons_comp]
+  rw [Term.inst, subst_iff hΔ, e]
+  refine ⟨fun ⟨ρ', g, h⟩ => ⟨_, g 0, h.mono hΔ ?_⟩, fun ⟨w, ha, hb⟩ => ⟨_, ?_, hb⟩⟩
+  · exact fun | 0 => .refl hΔ (g 0).wf | i+1 => bvar_le (ρ := ρ) (g (i+1)) (hρ i)
+  · exact fun | 0 => ha | i+1 => .bvar (.refl hΔ (hρ i))
 
 end Interp
