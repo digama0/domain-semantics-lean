@@ -69,6 +69,11 @@ theorem SoundEq.symm (h : SoundEq Γ t t') : SoundEq Γ t' t := fun _ _ _ _ hA _
 theorem SoundEq.trans (h : SoundEq Γ t t') (h' : SoundEq Γ t' t'') : SoundEq Γ t t'' :=
   fun _ _ _ _ hA _ => (h hA.left).trans (h' hA)
 
+/-- Agreement from agreement at single valuations, followed by an agreement. -/
+theorem SoundEq.of_diag (H : ∀ {Δ σ ρ}, Adm Δ Γ σ σ ρ → ∀ {x}, Interp Δ σ ρ t x ↔ Interp Δ σ ρ t' x)
+    (h : SoundEq Γ t' t'') : SoundEq Γ t t'' :=
+  fun _ _ _ _ hA _ => (H hA.left).trans (h hA)
+
 /-- Semantic typing moves along agreement of definitionally equal terms. -/
 theorem SoundTy.of_eq (hΓ : ⊢ Γ) (hs : Γ ⊢ t ≡ t' : A) (he : SoundEq Γ t t')
     (h : SoundTy Γ t A) : SoundTy Γ t' A := fun _ _ _ hA _ hx => by

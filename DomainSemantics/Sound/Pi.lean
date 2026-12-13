@@ -122,7 +122,7 @@ theorem Sound.lamDF (hΓ : ⊢ Γ) (hA : Γ ⊢ A ≡ A' : .sort u) (hb : A::Γ 
 /-- An acceptance in an observation of a Π-type is a batch of rows as in `forallE_accept`. -/
 theorem Interp.forallE_accept_inv (hΔ : ⊢ Δ) (hT : Interp Δ σ ρ (.forallE A B) T)
     (hl : LE Δ (.accept P t x) T) :
-    ∃ f u w v T₀ T', Same Δ P t (.forallE (A.subst σ) (B.subst σ.lift)) f ∧
+    ∃ f u w v T₀ T', Same Δ P t (.subst (.forallE A B) σ) f ∧
       Equiv Δ x (rows (A.subst σ) u w v) ∧ Interp Δ σ ρ A T₀ ∧
       HasType Δ u (A.subst σ) w T₀ ∧ Interp Δ (σ.cons u) (ρ.push w) B T' ∧
       HasType Δ (.app f u) (B.subst (σ.cons u)) v T' ∧ v ≠ .bot := by
@@ -154,8 +154,7 @@ theorem SoundTy.row (tf : SoundTy Γ f (.forallE A B)) (h : Adm Δ Γ σ σ ρ)
     (hr : Interp Δ σ ρ f (.row D t w y)) :
     ∃ g u w₀ v T₀ T', Same Δ D t (A.subst σ) u ∧ LE Δ w₀ w ∧ LE Δ y v ∧
       Interp Δ σ ρ f (rows (A.subst σ) u w₀ v) ∧
-      Same Δ (.forallE (A.subst σ) (B.subst σ.lift)) (f.subst σ)
-        (.forallE (A.subst σ) (B.subst σ.lift)) g ∧
+      Same Δ (.subst (.forallE A B) σ) (f.subst σ) (.subst (.forallE A B) σ) g ∧
       Interp Δ σ ρ A T₀ ∧ HasType Δ u (A.subst σ) w₀ T₀ ∧
       Interp Δ (σ.cons u) (ρ.push w₀) B T' ∧
       HasType Δ (.app g u) (B.subst (σ.cons u)) v T' ∧ v ≠ .bot := by
@@ -163,8 +162,8 @@ theorem SoundTy.row (tf : SoundTy Γ f (.forallE A B)) (h : Adm Δ Γ σ σ ρ)
   have ⟨x, hl, hrx, hxY⟩ := hYT.atom h.ctx (by trivial) hrY
   have ⟨g, u, w₀, v, T₀, T', s, ex, hT₀, hw₀, hT', hv, hne⟩ := hT.forallE_accept_inv h.ctx hl
   have ⟨sD, hw, hy⟩ := (hrx.trans h.ctx ex.1).row_rows
-  exact ⟨g, u, w₀, v, T₀, T', sD, hw, hy, hY.le h.ctx (ex.2.trans h.ctx hxY), s, hT₀, hw₀, hT',
-    hv, hne⟩
+  refine ⟨g, u, w₀, v, T₀, T', sD, hw, hy, ?_, s, hT₀, hw₀, hT', hv, hne⟩
+  exact hY.le h.ctx (ex.2.trans h.ctx hxY)
 
 /-- One direction of the agreement of two applications. -/
 theorem Interp.app_of (ha : Γ ⊢ a ≡ a' : A) (ef : SoundEq Γ f f')
@@ -189,9 +188,7 @@ theorem Sound.appDF (hΓ : ⊢ Γ) (hA : Γ ⊢ A : .sort u) (hB : A::Γ ⊢ B :
   refine ⟨fun _ _ _ _ h _ => ⟨(·.app_of ha sf.eq sf.ty sa.eq h), ?_⟩,
     .of_atom fun h _ hx hl => ?_⟩
   · exact (·.app_of ha.symm sf.eq.symm (sf.ty.of_eq hΓ hf sf.eq) sa.eq.symm h.symm)
-  cases hl with
-  | bot | join => cases hx
-  | app hr hw
+  cases hl with | bot | join => cases hx | app hr hw
   have hΔ := h.ctx
   have ⟨_, _, w₀, v, T₀, T', ⟨hD, _, hDA⟩, hw₀w, hyv, hrows, s, hT₀, hw₀, hT', hv, _⟩ :=
     sf.ty.row h hr
@@ -205,3 +202,50 @@ theorem Sound.appDF (hΓ : ⊢ Γ) (hA : Γ ⊢ A : .sort u) (hB : A::Γ ⊢ B :
   · exact (Interp.inst_iff hΔ h.wf).2 ⟨w₀, hw.le hΔ hw₀w, (sB.eq h₁).1 hT'⟩
   · rw [Term.subst, subst_inst, inst_lift_cons]
     exact hv.move hΔ ⟨happ, _, hBB.symm⟩
+
+/-- An atomic observation of a semantically typed function is a row. -/
+theorem SoundTy.atom_row (tf : SoundTy Γ f (.forallE A B)) (h : Adm Δ Γ σ σ ρ)
+    (hx : Interp Δ σ ρ f x) (ha : x.Atomic) : ∃ D t w y, x = .row D t w y :=
+  have ⟨_, _, _, hxY, hT, hYT⟩ := tf h hx
+  have ⟨_, hl, hxv, _⟩ := hYT.atom h.ctx ha hxY
+  have ⟨_, _, _, _, _, _, _, ex, _⟩ := hT.forallE_accept_inv h.ctx hl
+  (hxv.trans h.ctx ex.1).row_of_rows ha
+
+/-! ## β and η -/
+
+theorem Sound.beta (hA : Γ ⊢ A : .sort u) (he' : Γ ⊢ e' : A) (se : Sound (A::Γ) e e B)
+    (se' : Sound Γ e' e' A) (sapp : Sound Γ (.app (.lam A e) e') (.app (.lam A e) e') (B.inst e'))
+    (sinst : Sound Γ (e.inst e') (e.inst e') (B.inst e')) :
+    Sound Γ (.app (.lam A e) e') (e.inst e') (B.inst e') := by
+  refine ⟨.of_diag (fun h => ⟨(·.of_atom h.ctx fun ha hx => ?_), fun hx => ?_⟩) sinst.eq, sapp.ty⟩
+  · cases hx with | bot | join => cases ha | app hr hw
+    cases hr with | lam s hT hw₁ hle hb
+    let ⟨hD, _, hDA⟩ := s
+    have h₁ := h.push hA (IsDefEq.defeqDF hDA hD).symm hT hT hw₁
+    exact (Interp.inst_iff h.ctx h.wf).2 ⟨_, hw.le h.ctx hle, (se.eq h₁).1 hb⟩
+  have ⟨w, hw, hb⟩ := (Interp.inst_iff h.ctx h.wf).1 hx
+  have ⟨w₂, T, hw₂, hww, hT, hwT⟩ := se'.ty h hw
+  have hρ := (Valuation.LE.push (fun i => .refl h.ctx (h.wf i)) hww :)
+  refine .app_rows h.ctx (.lam_rows h.ctx (Same.refl h.ctx ?_) hT hwT (.refl h.ctx hwT.wf)
+    (hb.mono h.ctx hρ)) hw₂
+  exact he'.subst h.ctx h.stage
+
+theorem Sound.eta (se : Sound Γ e e (.forallE A B))
+    (sl : Sound Γ (.lam A (.app e.lift (.bvar 0))) (.lam A (.app e.lift (.bvar 0)))
+      (.forallE A B)) :
+    Sound Γ (.lam A (.app e.lift (.bvar 0))) e (.forallE A B) := by
+  refine ⟨.of_diag (fun h => ⟨(·.of_atom h.ctx fun ha hx => ?_),
+    (·.of_atom h.ctx fun ha hx => ?_)⟩) se.eq, sl.ty⟩
+  · let .lam ⟨hD, _, hDA⟩ hT hw hle (.app hr hv) hy := hx
+    have hr := Interp.lift'_iff.1 hr
+    have ⟨_, _, _, _, _, _, ⟨_, _, hD₂A⟩, _⟩ := se.ty.row h hr
+    let .row _ _ hyw _ := hr.wf
+    refine hr.le h.ctx (.row ⟨hD, _, hDA.trans' hD₂A.symm⟩ ?_ (.refl h.ctx hyw) hy hy)
+    exact (hv.bvar_le hw.wf).trans h.ctx hle
+  obtain ⟨D, t, w, y, rfl⟩ := se.ty.atom_row h hx ha
+  have ⟨_, u, w₀, v, T₀, _, ⟨hD, _, hDA⟩, hw₀w, hyv, hrows, _, hT₀, hw₀, _⟩ := se.ty.row h hx
+  let .row _ _ _ hya := hx.wf
+  have hu := (IsDefEq.defeqDF hDA hD).hasType.2
+  have hw₀' := hw₀.wf
+  have hr := hrows.le h.ctx <| rows_of_atomic hya ▸ LE.rows (.refl h.ctx hu) (.refl h.ctx hw₀') hyv
+  exact .lam ⟨hD, _, hDA⟩ hT₀ hw₀ hw₀w (.app (Interp.lift'_iff.2 hr) (.bvar (.refl h.ctx hw₀'))) hya

@@ -221,6 +221,19 @@ theorem le (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) (hyx : y.LE Δ x) : Interp �
     exact .join (ih₁ hyx.join_inv.1) (ih₂ hyx.join_inv.2) h₁ h₂
   | _ => exact h.atom_le hΔ trivial hyx
 
+/-- Observations transfer when their atomic ones do. -/
+theorem of_atom (hΔ : ⊢ Δ) (H : ∀ {a}, a.Atomic → Interp Δ σ ρ e a → Interp Δ σ' ρ' e' a)
+    (h : Interp Δ σ ρ e x) : Interp Δ σ' ρ' e' x := by
+  induction x with
+  | bot => exact .bot
+  | join x y ih₁ ih₂ =>
+    have hj := h.wf
+    let .join h₁ h₂ e₁ e₂ := hj
+    refine .join (ih₁ ?_) (ih₂ ?_) e₁ e₂
+    · exact h.le hΔ (.inl (.refl hΔ h₁) hj)
+    · exact h.le hΔ (.inr (.refl hΔ h₂) hj)
+  | _ => exact H trivial h
+
 theorem sup (hx : Interp Δ σ ρ e x) (hy : Interp Δ σ ρ e y) : Interp Δ σ ρ e (x.sup y) := by
   obtain rfl | ex := Decidable.em (x = .bot)
   · exact hy

@@ -438,6 +438,14 @@ theorem LE.row_rows (h : LE Γ (.row D t w y) (Token.rows A u w₀ v)) :
     · have ⟨s, hw, hy⟩ := ih₂ h; exact ⟨s, hw, .inr hy hv⟩
   | _ => let .row s hw hy _ _ := h; exact ⟨s, hw, hy⟩
 
+/-- An atomic token below a batch of rows is a row. -/
+theorem LE.row_of_rows (h : LE Γ x (Token.rows A u w v)) (hx : x.Atomic) :
+    ∃ D t w' y, x = .row D t w' y := by
+  induction v with
+  | bot => cases hx.ne_bot h.eq_bot
+  | join v₁ v₂ ih₁ ih₂ => exact (h.atomic_join hx).elim ih₁ ih₂
+  | _ => cases h <;> first | exact ⟨_, _, _, _, rfl⟩ | cases hx
+
 /-! ## Realizers -/
 
 /-- `HasType Γ t A x T`: the token `x` realizes `t : A` in the type `T`, that is, `x` is
