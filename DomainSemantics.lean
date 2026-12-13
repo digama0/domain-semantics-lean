@@ -1,5 +1,5 @@
 import DomainSemantics.Token
-import DomainSemantics.Judgement
+import DomainSemantics.Sound.Basic
 
 /-! # The observation model
 
