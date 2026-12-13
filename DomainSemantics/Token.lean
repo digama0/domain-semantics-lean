@@ -425,6 +425,19 @@ theorem LE.rows (s : Same Γ A t B u) (hw : LE Γ w' w) (h : LE Γ y y') :
   | inr _ hj ih => exact .inr ih (WF.rows hu hw' hj)
   | _ => exact .row s hw (by constructor <;> assumption) trivial trivial
 
+/-- A row below a batch of rows has the batch's argument, a larger input and an output below
+the batch's outputs. -/
+theorem LE.row_rows (h : LE Γ (.row D t w y) (Token.rows A u w₀ v)) :
+    Same Γ D t A u ∧ LE Γ w₀ w ∧ LE Γ y v := by
+  induction v with
+  | bot => cases h
+  | join v₁ v₂ ih₁ ih₂ =>
+    have ⟨_, _, hv⟩ := h.wf.2.rows_inv nofun
+    obtain h | h := h.atomic_join (by trivial)
+    · have ⟨s, hw, hy⟩ := ih₁ h; exact ⟨s, hw, .inl hy hv⟩
+    · have ⟨s, hw, hy⟩ := ih₂ h; exact ⟨s, hw, .inr hy hv⟩
+  | _ => let .row s hw hy _ _ := h; exact ⟨s, hw, hy⟩
+
 /-! ## Realizers -/
 
 /-- `HasType Γ t A x T`: the token `x` realizes `t : A` in the type `T`, that is, `x` is

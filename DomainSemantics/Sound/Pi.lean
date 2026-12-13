@@ -116,3 +116,92 @@ theorem Sound.lamDF (hΓ : ⊢ Γ) (hA : Γ ⊢ A ≡ A' : .sort u) (hb : A::Γ 
   refine ⟨_, _, .lam_rows hΔ (Same.refl hΔ hu) hT hw (.refl hΔ hw.wf) hz, ?_, hT₁, ?_⟩
   · exact rows_of_atomic hy ▸ LE.rows s hle hyz
   · exact .accept (.refl hΔ (.accept hlam hr))
+
+/-! ## Application -/
+
+/-- An acceptance in an observation of a Π-type is a batch of rows as in `forallE_accept`. -/
+theorem Interp.forallE_accept_inv (hΔ : ⊢ Δ) (hT : Interp Δ σ ρ (.forallE A B) T)
+    (hl : LE Δ (.accept P t x) T) :
+    ∃ f u w v T₀ T', Same Δ P t (.forallE (A.subst σ) (B.subst σ.lift)) f ∧
+      Equiv Δ x (rows (A.subst σ) u w v) ∧ Interp Δ σ ρ A T₀ ∧
+      HasType Δ u (A.subst σ) w T₀ ∧ Interp Δ (σ.cons u) (ρ.push w) B T' ∧
+      HasType Δ (.app f u) (B.subst (σ.cons u)) v T' ∧ v ≠ .bot := by
+  generalize e : Term.forallE A B = A₀ at hT
+  induction hT with cases e
+  | bot => cases hl.eq_bot
+  | join _ _ _ _ ih₁ ih₂ => exact (hl.atomic_join (by trivial)).elim (ih₁ · rfl) (ih₂ · rfl)
+  | forallE => cases hl
+  | forallE_accept s hT₀ hw hT' hv hne e
+  let .accept s' b₁ b₂ := hl
+  exact ⟨_, _, _, _, _, _, s'.trans s, Equiv.trans hΔ ⟨b₁, b₂⟩ e, hT₀, hw, hT', hv, hne⟩
+
+/-- The outputs of a batch of rows of `f` at the argument `a`, read at an observation of `a`, are
+observations of the application. -/
+theorem Interp.app_rows (hΔ : ⊢ Δ) (hf : Interp Δ σ ρ f (rows D (a.subst σ) w v))
+    (ha : Interp Δ σ ρ a w) : Interp Δ σ ρ (.app f a) v := by
+  induction v with
+  | bot => exact .bot
+  | join v₁ v₂ ih₁ ih₂ =>
+    have hj := hf.wf
+    let .join h₁ h₂ e₁ e₂ := hj
+    refine .join (ih₁ ?_) (ih₂ ?_) (mt (rows_eq_bot.2 ·) e₁) (mt (rows_eq_bot.2 ·) e₂)
+    · exact hf.le hΔ (.inl (.refl hΔ h₁) hj)
+    · exact hf.le hΔ (.inr (.refl hΔ h₂) hj)
+  | _ => exact .app hf ha
+
+/-- A row of a semantically typed function lies below an accepted batch of rows. -/
+theorem SoundTy.row (tf : SoundTy Γ f (.forallE A B)) (h : Adm Δ Γ σ σ ρ)
+    (hr : Interp Δ σ ρ f (.row D t w y)) :
+    ∃ g u w₀ v T₀ T', Same Δ D t (A.subst σ) u ∧ LE Δ w₀ w ∧ LE Δ y v ∧
+      Interp Δ σ ρ f (rows (A.subst σ) u w₀ v) ∧
+      Same Δ (.forallE (A.subst σ) (B.subst σ.lift)) (f.subst σ)
+        (.forallE (A.subst σ) (B.subst σ.lift)) g ∧
+      Interp Δ σ ρ A T₀ ∧ HasType Δ u (A.subst σ) w₀ T₀ ∧
+      Interp Δ (σ.cons u) (ρ.push w₀) B T' ∧
+      HasType Δ (.app g u) (B.subst (σ.cons u)) v T' ∧ v ≠ .bot := by
+  have ⟨Y, T, hY, hrY, hT, hYT⟩ := tf h hr
+  have ⟨x, hl, hrx, hxY⟩ := hYT.atom h.ctx (by trivial) hrY
+  have ⟨g, u, w₀, v, T₀, T', s, ex, hT₀, hw₀, hT', hv, hne⟩ := hT.forallE_accept_inv h.ctx hl
+  have ⟨sD, hw, hy⟩ := (hrx.trans h.ctx ex.1).row_rows
+  exact ⟨g, u, w₀, v, T₀, T', sD, hw, hy, hY.le h.ctx (ex.2.trans h.ctx hxY), s, hT₀, hw₀, hT',
+    hv, hne⟩
+
+/-- One direction of the agreement of two applications. -/
+theorem Interp.app_of (ha : Γ ⊢ a ≡ a' : A) (ef : SoundEq Γ f f')
+    (tf : SoundTy Γ f (.forallE A B)) (ea : SoundEq Γ a a')
+    (h : Adm Δ Γ σ σ' ρ) (hx : Interp Δ σ ρ (.app f a) x) : Interp Δ σ' ρ (.app f' a') x := by
+  generalize e : Term.app f a = t at hx
+  induction hx with cases e
+  | bot => exact .bot
+  | join _ _ hx hy ih₁ ih₂ => exact .join (ih₁ h rfl) (ih₂ h rfl) hx hy
+  | app hr hw
+  have ⟨_, _, _, _, _, _, ⟨_, _, hDA⟩, _⟩ := tf.row h.left hr
+  let .row _ hw' hy hya := hr.wf
+  have haa := ha.subst' h.ctx h.stage
+  have s : Same Δ _ _ _ _ := ⟨.defeqDF hDA.symm haa.symm, _, hDA.hasType.1⟩
+  exact .app (((ef h).1 hr).le h.ctx (.row s (.refl h.ctx hw') (.refl h.ctx hy) hya hya))
+    ((ea h).1 hw)
+
+theorem Sound.appDF (hΓ : ⊢ Γ) (hA : Γ ⊢ A : .sort u) (hB : A::Γ ⊢ B : .sort v)
+    (hf : Γ ⊢ f ≡ f' : .forallE A B) (ha : Γ ⊢ a ≡ a' : A) (sB : Sound (A::Γ) B B (.sort v))
+    (sf : Sound Γ f f' (.forallE A B)) (sa : Sound Γ a a' A) :
+    Sound Γ (.app f a) (.app f' a') (B.inst a) := by
+  refine ⟨fun _ _ _ _ h _ => ⟨(·.app_of ha sf.eq sf.ty sa.eq h), ?_⟩,
+    .of_atom fun h _ hx hl => ?_⟩
+  · exact (·.app_of ha.symm sf.eq.symm (sf.ty.of_eq hΓ hf sf.eq) sa.eq.symm h.symm)
+  cases hl with
+  | bot | join => cases hx
+  | app hr hw
+  have hΔ := h.ctx
+  have ⟨_, _, w₀, v, T₀, T', ⟨hD, _, hDA⟩, hw₀w, hyv, hrows, s, hT₀, hw₀, hT', hv, _⟩ :=
+    sf.ty.row h hr
+  have hau := (IsDefEq.defeqDF hDA hD).symm
+  have h₁ := h.push hA hau hT₀ hT₀ hw₀
+  have hBB := hB.subst' hΔ h₁.stage
+  have happ := IsDefEq.appDF₀ hΔ s.1 hau.symm
+  rw [inst_lift_cons] at happ
+  have hrows' := LE.rows ⟨hau.symm, hau.isType hΔ⟩ (.refl hΔ hw₀.wf) (.refl hΔ hv.wf)
+  refine ⟨v, T', .app_rows hΔ (hrows.le hΔ hrows') (hw.le hΔ hw₀w), hyv, ?_, ?_⟩
+  · exact (Interp.inst_iff hΔ h.wf).2 ⟨w₀, hw.le hΔ hw₀w, (sB.eq h₁).1 hT'⟩
+  · rw [Term.subst, subst_inst, inst_lift_cons]
+    exact hv.move hΔ ⟨happ, _, hBB.symm⟩
