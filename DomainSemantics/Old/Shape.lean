@@ -1,4 +1,4 @@
-import DomainSemantics.Label
+import DomainSemantics.Old.Label
 
 /-! # Labelled shapes
 
@@ -542,7 +542,7 @@ below plenty of things.  So those two are stated here, on the left-hand
 side only.
 
 Not on the right-hand side: `⊥` is below *everything*, well formed or
-not, and it has to be, or `Interp.le_id` could not invert the `bot` rule
+not, and it has to be, or `ShapeInterp.le_id` could not invert the `bot` rule
 without knowing the label is typed.  Well-formedness of an upper bound is
 available only for graphs, where `ShapeFun.LE` asks for it outright
 because the lookup needs it. -/
@@ -1626,7 +1626,7 @@ needs `⊢ Γ` — through `Eval.lift_of`, which uses `Eval.compat` and
 `le_join` — and reflection is the minority use (a `TShape.LE` is *read* at
 a higher level far more often than it is *built* from one).  Keeping
 preservation hypothesis-free is what stops `⊢ Δ` from spreading to every
-site that mentions the order, `Interp.sort'` among them. -/
+site that mentions the order, `ShapeInterp.sort'` among them. -/
 theorem Shape.lift_le {n m} (h : n ≤ m) {s t : Shape n} (H : s.LE Γ t) :
     (s.lift m).LE Γ (t.lift m) := by
   induction n generalizing m with
@@ -1761,7 +1761,7 @@ theorem join_T {n} {s t : Shape n} :
 end TShape
 
 /-- Anything below an information-free shape is information-free.  The
-`TShape` form of `Shape.le_bot_iff`, needed because `Interp`'s `bot` rule
+`TShape` form of `Shape.le_bot_iff`, needed because `ShapeInterp`'s `bot` rule
 is indexed by a level. -/
 theorem TShape.le_bot {Δ : List Term} (hΔ : ⊢ Δ) {a b : TShape} (hb : b.2 = .bot)
     (h : a.LE Δ b) : a.2 = .bot := by
@@ -1773,7 +1773,7 @@ theorem TShape.le_bot {Δ : List Term} (hΔ : ⊢ Δ) {a b : TShape} (hb : b.2 =
   exact Shape.le_bot_iff.1 ((Shape.lift_le_lift hΔ hk).1 h')
 
 /-- `⊥` at any level is below everything.  The companion of
-`TShape.le_bot`, for the same reason: `Interp`'s `bot` rule is indexed by
+`TShape.le_bot`, for the same reason: `ShapeInterp`'s `bot` rule is indexed by
 a level, so its witness is not literally `TShape.bot`. -/
 theorem TShape.bot_le' {Δ : List Term} {a b : TShape} (ha : a.2 = .bot) :
     a.LE Δ b := by

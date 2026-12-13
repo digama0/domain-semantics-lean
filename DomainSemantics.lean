@@ -1,6 +1,7 @@
-import DomainSemantics.Consequences
-import DomainSemantics.Inversion
+import DomainSemantics.Old.Consequences
+import DomainSemantics.Old.Inversion
 import DomainSemantics.Token
+import DomainSemantics.Interp
 
 /-! # The axiom board
 

@@ -1,4 +1,4 @@
-import DomainSemantics.Interp
+import DomainSemantics.Old.Interp
 
 /-! # Directedness and stage invariance
 
@@ -39,14 +39,14 @@ The conclusion is his `IsDirected` — a common upper bound *in the set* —
 rather than `popl27`'s `Compat ∧ join`, which is `DirAt.join`. -/
 def DirAt (Γ : List Term) (t : Term) : Prop :=
   ∀ {{Δ : List Term}} {σ ρ}, Adm Δ Γ σ ρ →
-    ∀ {{m₁ m₂}}, Interp Δ Γ t σ ρ m₁ → Interp Δ Γ t σ ρ m₂ →
-      ∃ s, TShape.WF Δ s ∧ Interp Δ Γ t σ ρ s ∧ TShape.LE Δ m₁ s ∧ TShape.LE Δ m₂ s
+    ∀ {{m₁ m₂}}, ShapeInterp Δ Γ t σ ρ m₁ → ShapeInterp Δ Γ t σ ρ m₂ →
+      ∃ s, TShape.WF Δ s ∧ ShapeInterp Δ Γ t σ ρ s ∧ TShape.LE Δ m₁ s ∧ TShape.LE Δ m₂ s
 
 /-- Stage invariance: an approximant at one substitution is one at any
 definitionally equal substitution, both admissible for the valuation. -/
 def StageInv (Γ : List Term) (t : Term) : Prop :=
   ∀ {{Δ : List Term}} {σ σ₂ ρ}, Adm Δ Γ σ ρ → Adm Δ Γ σ₂ ρ → Ctx.SubstEq Δ σ σ₂ Γ →
-    ∀ {{m}}, Interp Δ Γ t σ ρ m → Interp Δ Γ t σ₂ ρ m
+    ∀ {{m}}, ShapeInterp Δ Γ t σ ρ m → ShapeInterp Δ Γ t σ₂ ρ m
 
 /-- **The bundle**: directedness across two definitionally equal
 substitutions.  Two approximants, one at each, have a common upper bound
@@ -58,8 +58,8 @@ Both substitutions are admissible for the valuation, which is what the
 soundness induction's hypotheses speak about. -/
 def SoundDir (Γ : List Term) (t : Term) : Prop :=
   ∀ {{Δ : List Term}} {σ σ₂ ρ}, Adm Δ Γ σ ρ → Adm Δ Γ σ₂ ρ → Ctx.SubstEq Δ σ σ₂ Γ →
-    ∀ {{m₁ m₂}}, Interp Δ Γ t σ ρ m₁ → Interp Δ Γ t σ₂ ρ m₂ →
-      ∃ s, TShape.WF Δ s ∧ Interp Δ Γ t σ ρ s ∧ Interp Δ Γ t σ₂ ρ s ∧
+    ∀ {{m₁ m₂}}, ShapeInterp Δ Γ t σ ρ m₁ → ShapeInterp Δ Γ t σ₂ ρ m₂ →
+      ∃ s, TShape.WF Δ s ∧ ShapeInterp Δ Γ t σ ρ s ∧ ShapeInterp Δ Γ t σ₂ ρ s ∧
         TShape.LE Δ m₁ s ∧ TShape.LE Δ m₂ s
 
 theorem SoundDir.diag {Γ : List Term} {t} (h : SoundDir Γ t) : DirAt Γ t :=
@@ -69,7 +69,7 @@ theorem SoundDir.diag {Γ : List Term} {t} (h : SoundDir Γ t) : DirAt Γ t :=
 
 theorem SoundDir.stage {Γ : List Term} {t} (h : SoundDir Γ t) : StageInv Γ t :=
   fun _ _ _ _ hAdm hAdm₂ W _ hm =>
-    have ⟨_, _, _, hs, hl, _⟩ := h hAdm hAdm₂ W hm (Interp.bot (n := 0))
+    have ⟨_, _, _, hs, hl, _⟩ := h hAdm hAdm₂ W hm (ShapeInterp.bot (n := 0))
     hs.mono hAdm.ctx hl
 
 theorem SoundDir.mk {Γ : List Term} {t} (hd : DirAt Γ t) (hs : StageInv Γ t) :
@@ -80,19 +80,19 @@ theorem SoundDir.mk {Γ : List Term} {t} (hd : DirAt Γ t) (hs : StageInv Γ t) 
 
 /-- Directedness gives compatibility and the join, `popl27`'s form. -/
 theorem DirAt.join {Γ : List Term} {t} (h : DirAt Γ t) {Δ σ ρ} (hAdm : Adm Δ Γ σ ρ) {m₁ m₂}
-    (h₁ : Interp Δ Γ t σ ρ m₁) (h₂ : Interp Δ Γ t σ ρ m₂) :
-    TShape.Compat Δ m₁ m₂ ∧ Interp Δ Γ t σ ρ (m₁.join m₂) :=
+    (h₁ : ShapeInterp Δ Γ t σ ρ m₁) (h₂ : ShapeInterp Δ Γ t σ ρ m₂) :
+    TShape.Compat Δ m₁ m₂ ∧ ShapeInterp Δ Γ t σ ρ (m₁.join m₂) :=
   have ⟨_, hws, hs, hle₁, hle₂⟩ := h hAdm h₁ h₂
   ⟨.of_common_upper hAdm.ctx hws hle₁ hle₂, hs.mono hAdm.ctx (TShape.join_le hAdm.ctx hle₁ hle₂)⟩
 
 theorem SoundDir.join {Γ : List Term} {t} (h : SoundDir Γ t) {Δ σ ρ} (hAdm : Adm Δ Γ σ ρ)
-    {m₁ m₂} (h₁ : Interp Δ Γ t σ ρ m₁) (h₂ : Interp Δ Γ t σ ρ m₂) :
-    TShape.Compat Δ m₁ m₂ ∧ Interp Δ Γ t σ ρ (m₁.join m₂) :=
+    {m₁ m₂} (h₁ : ShapeInterp Δ Γ t σ ρ m₁) (h₂ : ShapeInterp Δ Γ t σ ρ m₂) :
+    TShape.Compat Δ m₁ m₂ ∧ ShapeInterp Δ Γ t σ ρ (m₁.join m₂) :=
   h.diag.join hAdm h₁ h₂
 
 /-- Directedness for such a term: `⊥` is its own upper bound. -/
 theorem dir_of_bot {Γ : List Term} {t : Term}
-    (h : ∀ {Δ Γ' σ ρ m}, Interp Δ Γ' t σ ρ m → m.2 = .bot) : DirAt Γ t :=
+    (h : ∀ {Δ Γ' σ ρ m}, ShapeInterp Δ Γ' t σ ρ m → m.2 = .bot) : DirAt Γ t :=
   fun _ _ _ _ _ _ hm₁ hm₂ =>
   ⟨.bot, trivial, .of_bot rfl, TShape.bot_le' (h hm₁), TShape.bot_le' (h hm₂)⟩
 
@@ -109,8 +109,8 @@ theorem dir_bvar {Γ : List Term} {i : Nat} {A : Term} (hlk : Lookup Γ i A) :
 
 /-- Directedness for such a term: the canonical shape bounds everything. -/
 theorem dir_atom {Γ : List Term} {t : Term} {s : TShape}
-    (hle : ∀ {Δ Γ' σ ρ m}, Interp Δ Γ' t σ ρ m → m.LE Δ s)
-    (hmk : ∀ {Δ Γ' σ ρ m}, m.LE Δ s → Interp Δ Γ' t σ ρ m)
+    (hle : ∀ {Δ Γ' σ ρ m}, ShapeInterp Δ Γ' t σ ρ m → m.LE Δ s)
+    (hmk : ∀ {Δ Γ' σ ρ m}, m.LE Δ s → ShapeInterp Δ Γ' t σ ρ m)
     (hws : ∀ {Δ : List Term}, s.WF Δ) : DirAt Γ t :=
   fun _ _ _ _ _ _ hm₁ hm₂ =>
   ⟨s, hws, hmk (.refl hws), hle hm₁, hle hm₂⟩
@@ -132,7 +132,7 @@ with the body's bundle doing the work his quotient does for free:
 |---|---|
 | the label equation puts both memberships in one lower set | the body's `SoundDir` across the two labels |
 | `Compatible.upper` | the join of the two inputs |
-| monotonicity of the codomain family in its argument | `Interp.mono_val` |
+| monotonicity of the codomain family in its argument | `ShapeInterp.mono_val` |
 | `IsIdealValued` at that upper bound | the same `SoundDir` |
 | `Compatible.of_common_upper` | ours, same name |
 
@@ -148,7 +148,7 @@ proof. -/
 /-- A slot named by a typed term extends an admissible stage. -/
 theorem Adm.cons_slot {Δ Γ : List Term} {A tm : Term} {u : Bool} {σ ρ x d}
     (hAdm : Adm Δ Γ σ ρ) (hA : Γ ⊢ A : .sort u) (htm : Δ ⊢ tm : A.subst σ)
-    (hd : Interp Δ Γ A σ ρ d) (hslot : d.Slot Δ (A.subst σ) tm x) :
+    (hd : ShapeInterp Δ Γ A σ ρ d) (hslot : d.Slot Δ (A.subst σ) tm x) :
     Adm Δ (A :: Γ) (σ.cons tm) (ρ.push x) :=
   .cons hAdm (.cons hAdm.stage hA htm) hAdm.stage.wf hd hslot
 
@@ -156,7 +156,7 @@ theorem Adm.cons_slot {Δ Γ : List Term} {A tm : Term} {u : Bool} {σ ρ x d}
 theorem Adm.cons_slot₂ {Δ Γ : List Term} {A tm tm₂ : Term} {u : Bool} {σ σ₂ ρ x d}
     (hAdm₂ : Adm Δ Γ σ₂ ρ) (hA : Γ ⊢ A : .sort u) (W : Ctx.SubstEq Δ σ σ₂ Γ)
     (ihA : StageInv Γ A) (hAdm : Adm Δ Γ σ ρ) (htm : Δ ⊢ tm ≡ tm₂ : A.subst σ)
-    (hd : Interp Δ Γ A σ ρ d) (hslot : d.Slot Δ (A.subst σ) tm x) :
+    (hd : ShapeInterp Δ Γ A σ ρ d) (hslot : d.Slot Δ (A.subst σ) tm x) :
     Adm Δ (A :: Γ) (σ₂.cons tm₂) (ρ.push x) := by
   have hΔ := hAdm.ctx
   have hAσ : Δ ⊢ A.subst σ ≡ A.subst σ₂ : .sort u := hA.subst' hΔ W
@@ -167,7 +167,7 @@ theorem Adm.cons_slot₂ {Δ Γ : List Term} {A tm tm₂ : Term} {u : Bool} {σ 
 `natCase_succ` clause carries. -/
 theorem TypedAt.pred_slot {Δ Γ : List Term} {M t : Term} {σ ρ} {n} {v : Shape n}
     (hMty : TypedAt Γ M .nat) (hAdm : Adm Δ Γ σ ρ)
-    (hM : Interp Δ Γ M σ ρ (Shape.T (n := n+1) v.succ)) : TShape.Slot Δ .nat .nat t v.T := by
+    (hM : ShapeInterp Δ Γ M σ ρ (Shape.T (n := n+1) v.succ)) : TShape.Slot Δ .nat .nat t v.T := by
   have hΔ := hAdm.ctx
   obtain ⟨cM, hcM, htyM⟩ := hMty hAdm hM
   have hvnat : v.T.HasType Δ .nat := (htyM.isNumeral hΔ hcM.le_nat).pred.hasType
@@ -183,7 +183,7 @@ theorem Adm.cons_pred {Δ Γ : List Term} {t : Term} {σ ρ} {x : TShape}
 /-- So does any approximant of a term typed at `nat`. -/
 theorem Adm.cons_nat {Δ Γ : List Term} {M t : Term} {σ ρ} {x : TShape}
     (hAdm : Adm Δ Γ σ ρ) (hMty : TypedAt Γ M .nat)
-    (hM : Interp Δ Γ M σ ρ x) (ht : Δ ⊢ t : .nat) :
+    (hM : ShapeInterp Δ Γ M σ ρ x) (ht : Δ ⊢ t : .nat) :
     Adm Δ (.nat :: Γ) (σ.cons t) (ρ.push x) := by
   obtain ⟨cM, hcM, htyM⟩ := hMty hAdm hM
   have hnum := htyM.isNumeral hAdm.ctx hcM.le_nat
@@ -226,13 +226,13 @@ definitionally equal labels both bodies are raised to the joined input,
 and the bundle bounds them across the two substitutions the labels give. -/
 theorem graph_cross {Γ Δ : List Term} {A t : Term} {σ ρ} {u : Bool}
     (hAdm : Adm Δ Γ σ ρ) (hAty : Γ ⊢ A : .sort u)
-    {d : TShape} (hd : Interp Δ Γ A σ ρ d) (hdc : d.WF Δ (A.subst σ))
+    {d : TShape} (hd : ShapeInterp Δ Γ A σ ρ d) (hdc : d.WF Δ (A.subst σ))
     (hdir : SoundDir (A :: Γ) t)
     {n₁ n₂ k} (k₁ : n₁ ≤ k) (k₂ : n₂ ≤ k) {f₁ : ShapeFun n₁} {f₂ : ShapeFun n₂}
     (hent₁ : ∀ e ∈ f₁, Shape.WF Δ e.inp) (hent₂ : ∀ e ∈ f₂, Shape.WF Δ e.inp)
     (hnm₁ : ∀ e ∈ f₁, d.Named Δ e.inp.T e.tm) (hnm₂ : ∀ e ∈ f₂, d.Named Δ e.inp.T e.tm)
-    (hbody₁ : ∀ e ∈ f₁, Interp Δ (A :: Γ) t (σ.cons e.tm) (ρ.push e.inp.T) e.out.T)
-    (hbody₂ : ∀ e ∈ f₂, Interp Δ (A :: Γ) t (σ.cons e.tm) (ρ.push e.inp.T) e.out.T) :
+    (hbody₁ : ∀ e ∈ f₁, ShapeInterp Δ (A :: Γ) t (σ.cons e.tm) (ρ.push e.inp.T) e.out.T)
+    (hbody₂ : ∀ e ∈ f₂, ShapeInterp Δ (A :: Γ) t (σ.cons e.tm) (ρ.push e.inp.T) e.out.T) :
     ShapeFun.Compat Shape.Compat Δ (A.subst σ)
       (ShapeFun.lift (Shape.lift k) f₁) (ShapeFun.lift (Shape.lift k) f₂) := by
   have hΔ := hAdm.ctx
@@ -274,13 +274,13 @@ directedness.  The input is a slot named by the query, which is what makes
 both extended stages admissible. -/
 theorem graph_lookup {Γ Δ : List Term} {A t : Term} {σ ρ} {u : Bool}
     (hAdm : Adm Δ Γ σ ρ) (hAty : Γ ⊢ A : .sort u)
-    {d : TShape} (hd : Interp Δ Γ A σ ρ d) (hdc : d.WF Δ (A.subst σ))
+    {d : TShape} (hd : ShapeInterp Δ Γ A σ ρ d) (hdc : d.WF Δ (A.subst σ))
     (hdir : SoundDir (A :: Γ) t) {n} {g : ShapeFun n}
-    (hbody : ∀ e ∈ g, Interp Δ (A :: Γ) t (σ.cons e.tm) (ρ.push e.inp.T) e.out.T)
+    (hbody : ∀ e ∈ g, ShapeInterp Δ (A :: Γ) t (σ.cons e.tm) (ρ.push e.inp.T) e.out.T)
     {ty tm : Term} {x : TShape} (hxn : d.Named Δ x tm)
     (hq : Δ ⊢ tm : ty) (hty : TyEq Δ ty (A.subst σ)) {c : TShape}
     (hc : TEvaluates Δ g ty tm x c) :
-    Interp Δ (A :: Γ) t (σ.cons tm) (ρ.push x) c := by
+    ShapeInterp Δ (A :: Γ) t (σ.cons tm) (ρ.push x) c := by
   have hΔ := hAdm.ctx
   have W := hAdm.stage
   have hwρ : ρ.WF Δ Γ := hAdm.wf
@@ -327,7 +327,7 @@ theorem sound_forallE_dir {Γ : List Term} {A B : Term} {u v : Bool}
   have hwl₁ := (Shape.lift_wf k₁).2 hwd₁
   have hwl₂ := (Shape.lift_wf k₂).2 hwd₂
   have hwdj : ((d₁.lift (max n₁ n₂)).join (d₂.lift (max n₁ n₂))).WF Δ := hwl₁.join hΔ hcd' hwl₂
-  have hdj' : Interp Δ Γ A σ ρ
+  have hdj' : ShapeInterp Δ Γ A σ ρ
       ((d₁.lift (max n₁ n₂)).join (d₂.lift (max n₁ n₂))).T := hdj
   have hdjc : Shape.WF Δ ((d₁.lift (max n₁ n₂)).join (d₂.lift (max n₁ n₂))) (A.subst σ) :=
     ((Shape.lift_wf k₁).2 hwf₁.2.2.1).join_mem hΔ hcd' ((Shape.lift_wf k₂).2 hwf₂.2.2.1)
@@ -396,11 +396,11 @@ theorem sound_forallE_dir {Γ : List Term} {A B : Term} {u v : Bool}
     match List.mem_append.1 he with
     | .inl he =>
       obtain ⟨a, ha, rfl⟩ := ShapeFun.mem_lift.1 he
-      refine Interp.lift hΔ k₁ ((hbody₁ a ha).mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, ?_⟩))
+      refine ShapeInterp.lift hΔ k₁ ((hbody₁ a ha).mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, ?_⟩))
       exact TShape.LE.le_lift hΔ (m := a.inp.T) k₁ (hwf₁.2.2.2.1.1 a ha).2.2.1
     | .inr he =>
       obtain ⟨a, ha, rfl⟩ := ShapeFun.mem_lift.1 he
-      refine Interp.lift hΔ k₂ ((hbody₂ a ha).mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, ?_⟩))
+      refine ShapeInterp.lift hΔ k₂ ((hbody₂ a ha).mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, ?_⟩))
       exact TShape.LE.le_lift hΔ (m := a.inp.T) k₂ (hwf₂.2.2.2.1.1 a ha).2.2.1
   · refine (TShape.LE.def hΔ (Nat.succ_le_succ k₁) (Nat.le_refl _)).2 ?_
     rw [Shape.lift_self]; exact (Shape.le_join hΔ hwS₁ hwS₂ hcS).1
@@ -415,7 +415,7 @@ same term at the same stage), the domains joined by `A`'s directedness,
 and the graphs appended.  All the content is the appended graph's
 coherence, and there the cross pairs; see the section comment.  The
 domain of the joined shape is a type because each domain is — the
-`Interp.sigma` premise added for exactly this — and `HasType.join` at a
+`ShapeInterp.sigma` premise added for exactly this — and `HasType.join` at a
 *sort* is available. -/
 theorem sound_sigma_dir {Γ : List Term} {A B : Term} {u v : Bool}
     (hΓ : ⊢ Γ) (hAty : Γ ⊢ A : .sort u) (hB : A :: Γ ⊢ B ≡ B : .sort v)
@@ -445,7 +445,7 @@ theorem sound_sigma_dir {Γ : List Term} {A B : Term} {u v : Bool}
   have hwl₁ := (Shape.lift_wf k₁).2 hwd₁
   have hwl₂ := (Shape.lift_wf k₂).2 hwd₂
   have hwdj : ((d₁.lift (max n₁ n₂)).join (d₂.lift (max n₁ n₂))).WF Δ := hwl₁.join hΔ hcd' hwl₂
-  have hdj' : Interp Δ Γ A σ ρ
+  have hdj' : ShapeInterp Δ Γ A σ ρ
       ((d₁.lift (max n₁ n₂)).join (d₂.lift (max n₁ n₂))).T := hdj
   have hdjc : Shape.WF Δ ((d₁.lift (max n₁ n₂)).join (d₂.lift (max n₁ n₂))) (A.subst σ) :=
     ((Shape.lift_wf k₁).2 hwf₁.2.2.1).join_mem hΔ hcd' ((Shape.lift_wf k₂).2 hwf₂.2.2.1)
@@ -514,11 +514,11 @@ theorem sound_sigma_dir {Γ : List Term} {A B : Term} {u v : Bool}
     match List.mem_append.1 he with
     | .inl he =>
       obtain ⟨a, ha, rfl⟩ := ShapeFun.mem_lift.1 he
-      refine Interp.lift hΔ k₁ ((hbody₁ a ha).mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, ?_⟩))
+      refine ShapeInterp.lift hΔ k₁ ((hbody₁ a ha).mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, ?_⟩))
       exact TShape.LE.le_lift hΔ (m := a.inp.T) k₁ (hwf₁.2.2.2.1.1 a ha).2.2.1
     | .inr he =>
       obtain ⟨a, ha, rfl⟩ := ShapeFun.mem_lift.1 he
-      refine Interp.lift hΔ k₂ ((hbody₂ a ha).mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, ?_⟩))
+      refine ShapeInterp.lift hΔ k₂ ((hbody₂ a ha).mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, ?_⟩))
       exact TShape.LE.le_lift hΔ (m := a.inp.T) k₂ (hwf₂.2.2.2.1.1 a ha).2.2.1
   · refine (TShape.LE.def hΔ (Nat.succ_le_succ k₁) (Nat.le_refl _)).2 ?_
     rw [Shape.lift_self]; exact (Shape.le_join hΔ hwS₁ hwS₂ hcS).1
@@ -594,11 +594,11 @@ theorem sound_lam_dir {Γ : List Term} {A b : Term} {u : Bool}
     match List.mem_append.1 he with
     | .inl he =>
       obtain ⟨a, ha, rfl⟩ := ShapeFun.mem_lift.1 he
-      refine Interp.lift hΔ k₁ ((hbody₁ a ha).mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, ?_⟩))
+      refine ShapeInterp.lift hΔ k₁ ((hbody₁ a ha).mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, ?_⟩))
       exact TShape.LE.le_lift hΔ (m := a.inp.T) k₁ (hwf₁.2.2.1.1 a ha).2.2.1
     | .inr he =>
       obtain ⟨a, ha, rfl⟩ := ShapeFun.mem_lift.1 he
-      refine Interp.lift hΔ k₂ ((hbody₂ a ha).mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, ?_⟩))
+      refine ShapeInterp.lift hΔ k₂ ((hbody₂ a ha).mono_val hΔ (Valuation.LE.push.2 ⟨.refl hwρ, ?_⟩))
       exact TShape.LE.le_lift hΔ (m := a.inp.T) k₂ (hwf₂.2.2.1.1 a ha).2.2.1
   · refine (TShape.LE.def hΔ (Nat.succ_le_succ k₁) (Nat.le_refl _)).2 ?_
     rw [Shape.lift_self]; exact (Shape.le_join hΔ hwS₁ hwS₂ hcS).1
@@ -684,10 +684,10 @@ theorem dir_pair {Γ : List Term} {A B a b : Term}
   have hlex := Shape.le_join hΔ hlx₁ hlx₂ hcx'
   have hley := Shape.le_join hΔ hly₁ hly₂ hcy'
   refine ⟨_, hwS', ?_, ?_, ?_⟩
-  · have hjx' : Interp Δ Γ a σ ρ
+  · have hjx' : ShapeInterp Δ Γ a σ ρ
         ((x₁.lift (max n₁ n₂)).join (x₂.lift (max n₁ n₂))).T := by
       simpa [TShape.join_T] using hjx
-    have hjy' : Interp Δ Γ b σ ρ
+    have hjy' : ShapeInterp Δ Γ b σ ρ
         ((y₁.lift (max n₁ n₂)).join (y₂.lift (max n₁ n₂))).T := by
       simpa [TShape.join_T] using hjy
     have hdomj : (d₁.join d₂).Named Δ
@@ -696,7 +696,7 @@ theorem dir_pair {Γ : List Term} {A B a b : Term}
       have hn₂ := (hslot₂.1.lift_subject hΔ k₂).mono_r hΔ hled₂ hdjty
       have hj := hn₁.join hΔ hcxl hn₂
       simpa [TShape.join_T] using hj
-    have hjc' : Interp Δ (A :: Γ) B (σ.cons (a.subst σ))
+    have hjc' : ShapeInterp Δ (A :: Γ) B (σ.cons (a.subst σ))
         (ρ.push ((x₁.lift (max n₁ n₂)).join (x₂.lift (max n₁ n₂))).T) (c₁.join c₂) := by
       have heq : ((x₁.lift (max n₁ n₂)).join (x₂.lift (max n₁ n₂))).T
           = (Shape.T x₁).join (Shape.T x₂) := rfl
@@ -763,7 +763,7 @@ theorem dir_app {Γ : List Term} {F a : Term}
   have hout : ∀ e ∈ g, e.out.T.WF Δ := fun e he => (hwg.1 e he).2.2.2
   -- both lookups move into the big graph, at its label and its input
   have hmove {n'} {A' : Term} {g' : ShapeFun n'} {x' y' : TShape}
-      (hF' : Interp Δ Γ F σ ρ (Shape.T (n := n'+1) (ShapeS.lam A' g')))
+      (hF' : ShapeInterp Δ Γ F σ ρ (Shape.T (n := n'+1) (ShapeS.lam A' g')))
       (hz' : TShape.LE Δ (Shape.T (n := n'+1) (ShapeS.lam A' g'))
         (Shape.T (n := k+1) (ShapeS.lam A g)))
       (hx' : x'.LE Δ x)
@@ -964,14 +964,14 @@ the two bodies — which sit at those two slots and at *one* stage, since
 the label term `(Y A b)[σ]` is the term itself and not a probe — join
 there by the body's directedness.
 
-No typing of the tower is used: `Interp.Y` carries none.  The two typing
+No typing of the tower is used: `ShapeInterp.Y` carries none.  The two typing
 hypotheses here are only to name the stage `σ.cons ((Y A b)[σ])` as a
 substitution into `A :: Γ`, which is what lets the body's `DirAt` be
 applied at all. -/
 theorem dir_Y_aux {Δ : List Term} {Γ : List Term} {t : Term} {σ ρ} {m₁ : TShape}
-    (h₁ : Interp Δ Γ t σ ρ m₁) {A b : Term} (ht : t = .Y A b) (hAdm : Adm Δ Γ σ ρ)
-    (ihA : DirAt Γ A) (ihb : DirAt (A :: Γ) b) {m₂} (h₂ : Interp Δ Γ t σ ρ m₂) :
-    ∃ s, TShape.WF Δ s ∧ Interp Δ Γ t σ ρ s ∧ TShape.LE Δ m₁ s ∧ TShape.LE Δ m₂ s := by
+    (h₁ : ShapeInterp Δ Γ t σ ρ m₁) {A b : Term} (ht : t = .Y A b) (hAdm : Adm Δ Γ σ ρ)
+    (ihA : DirAt Γ A) (ihb : DirAt (A :: Γ) b) {m₂} (h₂ : ShapeInterp Δ Γ t σ ρ m₂) :
+    ∃ s, TShape.WF Δ s ∧ ShapeInterp Δ Γ t σ ρ s ∧ TShape.LE Δ m₁ s ∧ TShape.LE Δ m₂ s := by
   induction h₁ generalizing m₂ with
   | bot => exact ⟨_, h₂.wf, h₂, TShape.bot_le' rfl, .refl h₂.wf⟩
   | @Y _ _ _ _ _ _ _ _ hx₁ hA₁ hdty₁ hslotY₁ hbody₁ hAt hYt ihx₁ ihA₁ => ?_
@@ -991,12 +991,12 @@ theorem dir_Y_aux {Δ : List Term} {Γ : List Term} {t : Term} {σ ρ} {m₁ : T
   -- clause needs, since `Adm` reads the slot hereditarily
   have hcj := TShape.Compat.of_common_upper hΔ hwz hz₁ hz₂
   have hwj := TShape.WF.join hΔ hcj hx₁.wf hx₂.wf
-  have hjx := Interp.mono hΔ (TShape.join_le hΔ hz₁ hz₂) hz
+  have hjx := ShapeInterp.mono hΔ (TShape.join_le hΔ hz₁ hz₂) hz
   -- and their *codes* join too, by the annotation's own directedness
   obtain ⟨dc, hwdc, hdc, hdc₁, hdc₂⟩ := ihA hAdm hA₁ hA₂
   have hcd := TShape.Compat.of_common_upper hΔ hwdc hdc₁ hdc₂
   have hdcty := TShape.HasType.join_sort' hΔ rfl hdty₁ hdty₂ hcd
-  have hdcI := Interp.mono hΔ (TShape.join_le hΔ hdc₁ hdc₂) hdc
+  have hdcI := ShapeInterp.mono hΔ (TShape.join_le hΔ hdc₁ hdc₂) hdc
   obtain ⟨c₁, c₂⟩ := TShape.le_join hΔ hdty₁.wf.1 hdty₂.wf.1 hcd
   have hjd := (hslotY₁.1.mono_r hΔ c₁ hdcty).join hΔ hcj (hslotY₂.1.mono_r hΔ c₂ hdcty)
   obtain ⟨j₁, j₂⟩ := TShape.le_join hΔ hx₁.wf hx₂.wf hcj
@@ -1125,7 +1125,7 @@ theorem Valuation.Approx.join {Δ Γ Γ' : List Term} {θ σ ρ ρ₁ ρ₂} (hA
     (h₁ : Approx Δ Γ' Γ θ σ ρ ρ₁) (h₂ : Approx Δ Γ' Γ θ σ ρ ρ₂) :
     Approx Δ Γ' Γ θ σ ρ (ρ₁.join ρ₂) ∧
       LE Δ Γ ρ₁ (ρ₁.join ρ₂) ∧ LE Δ Γ ρ₂ (ρ₁.join ρ₂) := by
-  have key {{i A}} (hlk : Lookup Γ i A) : Interp Δ Γ' (θ i) σ ρ ((ρ₁.join ρ₂) i) ∧
+  have key {{i A}} (hlk : Lookup Γ i A) : ShapeInterp Δ Γ' (θ i) σ ρ ((ρ₁.join ρ₂) i) ∧
       TShape.LE Δ (ρ₁ i) ((ρ₁.join ρ₂) i) ∧ TShape.LE Δ (ρ₂ i) ((ρ₁.join ρ₂) i) := by
     obtain ⟨hc, hj⟩ := (hθ hlk).join hAdm (h₁ hlk) (h₂ hlk)
     obtain ⟨hl₁, hl₂⟩ := TShape.le_join hAdm.ctx (h₁ hlk).wf (h₂ hlk).wf hc
@@ -1151,8 +1151,8 @@ theorem Valuation.Approx.foldr {Δ Γ Γ' : List Term} {θ σ ρ} (hAdm : Adm Δ
 one above them all.  `DirAt.join` iterated, with `⊥` at the empty
 list — what η needs, since the expansion's graph is finite. -/
 theorem DirAt.list_ub {Δ Γ : List Term} {t σ ρ} (hdir : DirAt Γ t) (hAdm : Adm Δ Γ σ ρ)
-    {α : Type} {ms : α → TShape} (l : List α) (hl : ∀ a ∈ l, Interp Δ Γ t σ ρ (ms a)) :
-    ∃ s, s.WF Δ ∧ Interp Δ Γ t σ ρ s ∧ ∀ a ∈ l, (ms a).LE Δ s := by
+    {α : Type} {ms : α → TShape} (l : List α) (hl : ∀ a ∈ l, ShapeInterp Δ Γ t σ ρ (ms a)) :
+    ∃ s, s.WF Δ ∧ ShapeInterp Δ Γ t σ ρ s ∧ ∀ a ∈ l, (ms a).LE Δ s := by
   induction l with | nil => exact ⟨.bot, trivial, .bot, nofun⟩ | cons a l ih
   obtain ⟨s, hws, hs, hle⟩ := ih (fun b hb => hl b (.tail _ hb))
   have ha := hl a (.head _)

@@ -1,4 +1,4 @@
-import DomainSemantics.Sound
+import DomainSemantics.Old.Sound
 import DomainSemantics.Regular
 
 /-! # Inversion from soundness
@@ -10,12 +10,12 @@ head former never leaves the shape, so the argument is four steps:
 
 1. the Π is regular (`IsDefEq.forallE_regular`, purely syntactic);
 2. so it has a label-only approximant, its own `piAtom`
-   (`Interp.piAtom`);
+   (`ShapeInterp.piAtom`);
 3. soundness moves that approximant to the other side (`SoundEqAt`), at the
    identity stage and the `⊥` valuation, which is admissible for free
    (`Adm.bot hΓ (Ctx.SubstEq.id hΓ)`);
 4. reading the label back off it is a projection out of the order
-   (`Interp.le_piAtom`), and the label *is* the pair of definitional
+   (`ShapeInterp.le_piAtom`), and the label *is* the pair of definitional
    equalities wanted.
 
 The only input beyond the syntax is `IsDefEq.sound`. -/
@@ -149,7 +149,7 @@ theorem forallE_sigma_inv {Γ : List Term} {s : Bool} {A₀ B₀ A₁ B₁ : Ter
   intro H
   have ⟨u, hA₀⟩ := H.forallE_dom
   have ⟨v, hB₀⟩ := H.forallE_cod
-  have hprobe : Interp Γ Γ (.forallE A₀ B₀) .id .nil
+  have hprobe : ShapeInterp Γ Γ (.forallE A₀ B₀) .id .nil
       (Shape.T (n := 1) (.piAtom (A₀.subst .id) (B₀.subst Subst.id.lift))) :=
     .piAtom (u := u) (v := v) (by simpa using hA₀) (by simpa using hB₀) hA₀ hB₀
   have h := ((H.sound hΓ).eq.diag (.bot hΓ (.id hΓ))).1 hprobe
@@ -162,7 +162,7 @@ theorem forallE_id_inv {Γ : List Term} {s r : Bool} {A₀ B₀ A a b : Term}
   intro H
   have ⟨u, hA₀⟩ := H.forallE_dom
   have ⟨v, hB₀⟩ := H.forallE_cod
-  have hprobe : Interp Γ Γ (.forallE A₀ B₀) .id .nil
+  have hprobe : ShapeInterp Γ Γ (.forallE A₀ B₀) .id .nil
       (Shape.T (n := 1) (.piAtom (A₀.subst .id) (B₀.subst Subst.id.lift))) :=
     .piAtom (u := u) (v := v) (by simpa using hA₀) (by simpa using hB₀) hA₀ hB₀
   have h := ((H.sound hΓ).eq.diag (.bot hΓ (.id hΓ))).1 hprobe
@@ -173,7 +173,7 @@ theorem sigma_id_inv {Γ : List Term} {s r : Bool} {A₀ B₀ A a b : Term}
   intro H
   have ⟨u, hA₀⟩ := H.sigma_dom
   have ⟨v, hB₀⟩ := H.sigma_cod
-  have hprobe : Interp Γ Γ (.sigma A₀ B₀) .id .nil
+  have hprobe : ShapeInterp Γ Γ (.sigma A₀ B₀) .id .nil
       (Shape.T (n := 1) (.sigmaAtom (A₀.subst .id) (B₀.subst Subst.id.lift))) :=
     .sigmaAtom (u := u) (v := v) (by simpa using hA₀) (by simpa using hB₀) hA₀ hB₀
   have h := ((H.sound hΓ).eq.diag (.bot hΓ (.id hΓ))).1 hprobe
@@ -224,7 +224,7 @@ theorem zero_ne_succ {Γ : List Term} (hΓ : ⊢ Γ) :
   intro h
   have hwz : (Shape.T (n := 1) .zero).WF Γ := TShape.WF.T.2 trivial
   have hws : (Shape.T (n := 2) Shape.zero.succ).WF Γ := TShape.WF.T.2 trivial
-  have hs : Interp Γ Γ (.succ .zero) .id .nil (Shape.T (n := 2) Shape.zero.succ) :=
+  have hs : ShapeInterp Γ Γ (.succ .zero) .id .nil (Shape.T (n := 2) Shape.zero.succ) :=
     .succ (.zero (.refl hwz)) (.refl hws)
   have hle := (((h.sound hΓ).eq.diag (.bot hΓ (.id hΓ))).2 hs).le_zero
   obtain ⟨M, _, _, h2⟩ := hle.src_succ

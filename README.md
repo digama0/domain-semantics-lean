@@ -16,7 +16,7 @@ syntactic consequence is read off soundness directly.
 
 Admissibility of a valuation asks each slot to **name the term it stands
 for**. That is what makes Σ's η true (`TShape.Named` in
-`DomainSemantics/HasType.lean`; `design.md` §6 has the witness that
+`DomainSemantics/Old/HasType.lean`; `design.md` §6 has the witness that
 refutes the weaker admissibility).
 
 ## Compilation
@@ -71,7 +71,8 @@ its witnesses.
 
 ## File map
 
-Files in dependency order. `Label.lean` and `Regular.lean` both branch off
+Files in dependency order. The labelled-shape model is in `Old/`, while
+the observation model (`Token.lean`, `Interp.lean`) replaces it. `Old/Label.lean` and `Regular.lean` both branch off
 `DefEq.lean` — the first rejoins at `Shape.lean`, the second at
 `HasType.lean` — and from there the chain is linear. Lines are of Lean
 source.
@@ -82,15 +83,17 @@ source.
 | [`Lift.lean`](DomainSemantics/Lift.lean) | 67 | `Lift`: a term-level representation of de Bruijn weakening, used by every later weakening lemma. |
 | [`Term.lean`](DomainSemantics/Term.lean) | 323 | Syntax (`Term`), the substitution monoid (`Subst`) and its laws, and contexts (`Lookup`, `Ctx.Lift'`). |
 | [`DefEq.lean`](DomainSemantics/DefEq.lean) | 1478 | The standard judgment `IsDefEq₀` (`⊢₀`), the instrumented `IsDefEq` (`⊢`), context well-formedness `Ctx.WF`, the two-sided `Ctx.SubstEq`, and the substitution theorem `IsDefEq.subst'` every later file runs on. |
-| [`Label.lean`](DomainSemantics/Label.lean) | 139 | Equality of the syntactic labels a shape carries, up to definitional equality in a context. |
+| [`Old/Label.lean`](DomainSemantics/Old/Label.lean) | 139 | Equality of the syntactic labels a shape carries, up to definitional equality in a context. |
 | [`Regular.lean`](DomainSemantics/Regular.lean) | 229 | Regularity: the subterms of a well-typed term are well typed, read off the judgment's own premises, one shallow inversion per former. |
-| [`Shape.lean`](DomainSemantics/Shape.lean) | 2033 | The domain: level-graded `Shape n`, graphs as labelled `Entry` lists, the total `TShape`, and the order, compatibility, join, lift and graph lookup (`ShapeFun.Eval`).  `Shape.WF` carries an optional name as its last argument, defaulting to `none`, so canonicity rides the recursion rather than being a predicate of its own; `Shape.LE` carries well-formedness of a Π/Σ shape's dominator and of each entry's output as conjuncts. |
-| [`HasType.lean`](DomainSemantics/HasType.lean) | 2124 | `TShape.HasType`, typing of shapes, one inductive over `TShape`; the total-level lookup `TEvaluates`; `TShape.Named`, hereditary typing indexed by an optional name, with its transport `Named.defeq`; `TShape.Slot`; the subject join. |
-| [`Interp.lean`](DomainSemantics/Interp.lean) | 1217 | `Interp`, the interpretation relation, with one clause per former; the valuation relations and admissibility `Adm`; strengthening and substitution; and `CodeAt`/`TypedAt`, semantic typing read at a stage. |
-| [`Directed.lean`](DomainSemantics/Directed.lean) | 1165 | Directedness (`DirAt`) and the bundle `SoundDir`: two approximants of a well-typed term at two definitionally equal admissible substitutions have a common upper bound that is an approximant at both, which is `DirAt` with stage invariance (`StageInv`). One directedness lemma per typing rule, the binder combinators `graph_cross` (coherence of joined graphs) and `graph_lookup` (lookup in a graph of a body family), and the merges of valuations under a directed substitution (`Subst.Dir`). The induction is `IsDefEq.sound`'s: `DirAt` is its `dir` field and `StageInv` the diagonal of its `eq` field. |
-| [`Sound.lean`](DomainSemantics/Sound.lean) | 3578 | `IsDefEq.sound`: three conclusions (equality across two definitionally equal stages, saturating semantic typing, directedness) in one induction over every rule. |
-| [`Inversion.lean`](DomainSemantics/Inversion.lean) | 236 | Π-, Σ- and Id-injectivity, fifteen no-confusion principles, and `zero_ne_succ_zero`, all four steps from soundness and none from adequacy. |
-| [`Consequences.lean`](DomainSemantics/Consequences.lean) | 991 | Type uniqueness, sort uniqueness, `IsDefEq.iff`, canonical forms, weak-head reduction `WHRed` with subject reduction, progress, `not_UIP`. |
+| [`Old/Shape.lean`](DomainSemantics/Old/Shape.lean) | 2033 | The domain: level-graded `Shape n`, graphs as labelled `Entry` lists, the total `TShape`, and the order, compatibility, join, lift and graph lookup (`ShapeFun.Eval`).  `Shape.WF` carries an optional name as its last argument, defaulting to `none`, so canonicity rides the recursion rather than being a predicate of its own; `Shape.LE` carries well-formedness of a Π/Σ shape's dominator and of each entry's output as conjuncts. |
+| [`Old/HasType.lean`](DomainSemantics/Old/HasType.lean) | 2124 | `TShape.HasType`, typing of shapes, one inductive over `TShape`; the total-level lookup `TEvaluates`; `TShape.Named`, hereditary typing indexed by an optional name, with its transport `Named.defeq`; `TShape.Slot`; the subject join. |
+| [`Old/Interp.lean`](DomainSemantics/Old/Interp.lean) | 1217 | `ShapeInterp`, the labelled-shape interpretation relation, with one clause per former; the valuation relations and admissibility `Adm`; strengthening and substitution; and `CodeAt`/`TypedAt`, semantic typing read at a stage. |
+| [`Old/Directed.lean`](DomainSemantics/Old/Directed.lean) | 1165 | Directedness (`DirAt`) and the bundle `SoundDir`: two approximants of a well-typed term at two definitionally equal admissible substitutions have a common upper bound that is an approximant at both, which is `DirAt` with stage invariance (`StageInv`). One directedness lemma per typing rule, the binder combinators `graph_cross` (coherence of joined graphs) and `graph_lookup` (lookup in a graph of a body family), and the merges of valuations under a directed substitution (`Subst.Dir`). The induction is `IsDefEq.sound`'s: `DirAt` is its `dir` field and `StageInv` the diagonal of its `eq` field. |
+| [`Old/Sound.lean`](DomainSemantics/Old/Sound.lean) | 3578 | `IsDefEq.sound`: three conclusions (equality across two definitionally equal stages, saturating semantic typing, directedness) in one induction over every rule. |
+| [`Old/Inversion.lean`](DomainSemantics/Old/Inversion.lean) | 236 | Π-, Σ- and Id-injectivity, fifteen no-confusion principles, and `zero_ne_succ_zero`, all four steps from soundness and none from adequacy. |
+| [`Old/Consequences.lean`](DomainSemantics/Old/Consequences.lean) | 991 | Type uniqueness, sort uniqueness, `IsDefEq.iff`, canonical forms, weak-head reduction `WHRed` with subject reduction, progress, `not_UIP`. |
+| [`Token.lean`](DomainSemantics/Token.lean) | 482 | The observation model's tokens: labels, `Same` keys, `Token`, well-formedness, the order `Token.LE` (relating well-formed tokens only), and realizers `Token.HasType`. |
+| [`Interp.lean`](DomainSemantics/Interp.lean) | 214 | `Interp`, the interpretation as an inductive relation over token environments: `bot` and `join` plus one generator per clause, with the order below it inlined; downward closure. |
 | [`DomainSemantics.lean`](DomainSemantics.lean) | 72 | Umbrella: the axiom board for the headline theorems. |
 
 `design.md` is the map of the proof: what each definition is, why it has

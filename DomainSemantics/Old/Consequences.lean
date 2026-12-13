@@ -1,4 +1,4 @@
-import DomainSemantics.Inversion
+import DomainSemantics.Old.Inversion
 
 /-! # Unique typing, the `IsDefEq` scaffolding, and progress
 
@@ -986,6 +986,6 @@ theorem not_UIP
   -- at the all-`⊥` valuation the variable has only `⊥`, while `refl type`
   -- has a `refl` shape; soundness would make them the same
   have hw : (Shape.T (n := 1) .refl).WF Γ := TShape.WF.T.2 trivial
-  have hr : Interp Γ Γ (.refl true .type) .id .nil (Shape.T (n := 1) .refl) := .refl (.refl hw)
+  have hr : ShapeInterp Γ Γ (.refl true .type) .id .nil (Shape.T (n := 1) .refl) := .refl (.refl hw)
   have h := ((uip.sound hΓ).eq.diag (.bot hΓ (.id hΓ))).2 hr
   cases TShape.le_bot hΓ rfl h.bvar_le

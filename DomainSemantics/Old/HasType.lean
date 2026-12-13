@@ -1,4 +1,4 @@
-import DomainSemantics.Shape
+import DomainSemantics.Old.Shape
 import DomainSemantics.Regular
 
 /-! # Typing of labelled shapes
@@ -1352,7 +1352,7 @@ theorem TShape.HasType.proofIrrel {Δ : List Term} (hΔ : ⊢ Δ) {x a : TShape}
 
 /-! ## Hereditarily typed shapes
 
-`Interp.lam` puts an entry's input in the body's slot and `Adm` asks that
+`ShapeInterp.lam` puts an entry's input in the body's slot and `Adm` asks that
 a slot be typed; η needs more, and so does the `app` case of `SoundTy`:
 that the *inputs of that input* are typed one binder down, and that an
 entry's *output* is again hereditarily typed at the codomain it is read
@@ -1882,7 +1882,7 @@ theorem TShape.HasType.join {Δ : List Term} (hΔ : ⊢ Δ) {y z c : TShape}
 /-- **`Named` is closed under the join**, at one level: the joined graph's
 entries are the two graphs' entries, so the generators concatenate.  This
 is what lets a slot grow — `dir`'s upper bound dominates the join, and
-`Interp` is downward closed, so the join is an approximant too. -/
+`ShapeInterp` is downward closed, so the join is an approximant too. -/
 theorem TShape.Named.join_at {Δ : List Term} (hΔ : ⊢ Δ) {n} {o} {y z : Shape n} {d : TShape}
     (hc : y.Compat Δ z) (hy : d.Named Δ y.T o) (hz : d.Named Δ z.T o) :
     d.Named Δ (y.join z).T o := by
