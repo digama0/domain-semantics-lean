@@ -143,7 +143,9 @@ theorem SoundTy.noAccept (h : SoundTy Γ t .prop) (hA : Adm Δ Γ σ σ ρ) (hx 
   .anti hxy (hyT.noAccept hT.prop_accept)
 
 /-- An observation with no acceptance has no realizer other than `bot`. -/
-theorem Token.HasType.not_atomic (hΔ : ⊢ Δ) (h : HasType Δ t A v T) (hv : v.Atomic)
-    (hT : T.NoAccept) : False :=
-  have ⟨_, hl, _⟩ := h.atom hΔ hv (.refl hΔ h.wf)
-  hT.anti hl
+theorem Token.HasType.eq_bot (h : HasType Δ t A v T) (hT : T.NoAccept) : v = .bot := by
+  induction h with
+  | bot => rfl
+  | accept hl => cases hT.anti hl
+  | join _ _ ex _ ih => cases ex (ih hT)
+  | equiv _ _ h₂ ih => exact (ih hT ▸ h₂).eq_bot

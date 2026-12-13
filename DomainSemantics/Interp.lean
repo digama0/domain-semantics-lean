@@ -96,12 +96,13 @@ inductive Interp (Δ : List Term) : Subst → Valuation → Term → Token → P
     Interp Δ σ ρ (.lam A b) (.row D u' w' y)
   | forallE : Label.Equiv Δ l (.forallE (A.subst σ) (B.subst σ.lift)) →
     Interp Δ σ ρ (.forallE A B) (.head l)
-  /-- A Π-type accepts a row whose input realizes its argument and whose output realizes the
-  application. -/
+  /-- A Π-type accepts the rows at an argument whose input realizes the argument and whose
+  outputs, not none, realize the application. -/
   | forallE_accept : Same Δ D f' (.forallE (A.subst σ) (B.subst σ.lift)) f →
     Interp Δ σ ρ A T → HasType Δ u (A.subst σ) w T →
     Interp Δ (σ.cons u) (ρ.push w) B T' → HasType Δ (.app f u) (B.subst (σ.cons u)) v T' →
-    Token.Equiv Δ y (.row (A.subst σ) u w v) → Interp Δ σ ρ (.forallE A B) (.accept D f' y)
+    v ≠ .bot → Token.Equiv Δ y (rows (A.subst σ) u w v) →
+    Interp Δ σ ρ (.forallE A B) (.accept D f' y)
   | sigma : Label.Equiv Δ l (.sigma (A.subst σ) (B.subst σ.lift)) →
     Interp Δ σ ρ (.sigma A B) (.head l)
   /-- A Σ-type accepts a pair of realizers of the projections. -/
@@ -149,7 +150,7 @@ theorem wf (h : Interp Δ σ ρ e x) : x.WF Δ := by
   | type s hy | prop s hy => exact .accept s.1.hasType.1 hy
   | unit el | nat el | zero el | succ el | forallE el | sigma el | id el | refl el =>
     exact .head el.wf.1
-  | nat_zero s e | nat_succ s _ _ e | forallE_accept s _ _ _ _ e | sigma_accept s _ _ _ _ e
+  | nat_zero s e | nat_succ s _ _ e | forallE_accept s _ _ _ _ _ e | sigma_accept s _ _ _ _ e
   | id_refl s e => exact .accept s.1.hasType.1 e.1.wf.1
   | succ_left _ hx ih | pair_left _ hx ih => exact .left ih hx
   | pair_right _ hx ih => exact .right ih hx
@@ -180,9 +181,9 @@ theorem atom_le (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) :
     exact fun _ (.accept s' b₁ b₂) => .nat_zero (s'.trans s) (Equiv.trans hΔ ⟨b₁, b₂⟩ e)
   | nat_succ s hT hn e =>
     exact fun _ (.accept s' b₁ b₂) => .nat_succ (s'.trans s) hT hn (Equiv.trans hΔ ⟨b₁, b₂⟩ e)
-  | forallE_accept s hA hu hB hv e =>
+  | forallE_accept s hA hu hB hv hne e =>
     exact fun _ (.accept s' b₁ b₂) =>
-      .forallE_accept (s'.trans s) hA hu hB hv (Equiv.trans hΔ ⟨b₁, b₂⟩ e)
+      .forallE_accept (s'.trans s) hA hu hB hv hne (Equiv.trans hΔ ⟨b₁, b₂⟩ e)
   | sigma_accept s hA hu hB hv e =>
     exact fun _ (.accept s' b₁ b₂) =>
       .sigma_accept (s'.trans s) hA hu hB hv (Equiv.trans hΔ ⟨b₁, b₂⟩ e)
@@ -254,8 +255,8 @@ theorem mono (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) (hρ : ρ.LE Δ ρ') : Int
   | app _ _ ihf iha => exact .app (ihf hρ) (iha hρ)
   | lam s _ hu hw _ hy ihA ihb =>
     exact .lam s (ihA hρ) hu hw (ihb (hρ.push (.refl hΔ hu.wf))) hy
-  | forallE_accept s _ hu _ hv e ihA ihB =>
-    exact .forallE_accept s (ihA hρ) hu (ihB (hρ.push (.refl hΔ hu.wf))) hv e
+  | forallE_accept s _ hu _ hv hne e ihA ihB =>
+    exact .forallE_accept s (ihA hρ) hu (ihB (hρ.push (.refl hΔ hu.wf))) hv hne e
   | sigma_accept s _ hu _ hv e ihA ihB =>
     exact .sigma_accept s (ihA hρ) hu (ihB (hρ.push (.refl hΔ hu.wf))) hv e
   | natCase_zero _ he _ ihM iha => exact .natCase_zero (ihM hρ) he (iha hρ)
@@ -295,8 +296,8 @@ theorem lift'_of (h : Interp Δ (σ.lift_l l) (ρ.lift_l l) e x) : Interp Δ σ 
   | app _ _ ihf iha => exact .app (ihf rfl rfl) (iha rfl rfl)
   | lam s _ hu hw _ hy ihA ihb =>
     exact .lam s (ihA rfl rfl) hu hw (ihb rfl Valuation.lift_l_push.symm) hy
-  | forallE_accept s _ hu _ hv e ihA ihB =>
-    exact .forallE_accept s (ihA rfl rfl) hu (ihB rfl Valuation.lift_l_push.symm) hv e
+  | forallE_accept s _ hu _ hv hne e ihA ihB =>
+    exact .forallE_accept s (ihA rfl rfl) hu (ihB rfl Valuation.lift_l_push.symm) hv hne e
   | sigma_accept s _ hu _ hv e ihA ihB =>
     exact .sigma_accept s (ihA rfl rfl) hu (ihB rfl Valuation.lift_l_push.symm) hv e
   | natCase_zero _ he _ ihM iha => exact .natCase_zero (ihM rfl rfl) he (iha rfl rfl)
@@ -346,8 +347,8 @@ theorem of_lift' (h : Interp Δ σ ρ (e.lift' l) x) : Interp Δ (σ.lift_l l) (
   | snd _ ih => unlift; exact .snd (ih rfl)
   | app _ _ ihf iha => unlift; exact .app (ihf rfl) (iha rfl)
   | lam s _ hu hw _ hy ihA ihb => unlift; exact .lam s (ihA rfl) hu hw (body ihb) hy
-  | forallE_accept s _ hu _ hv e ihA ihB =>
-    unlift; exact .forallE_accept s (ihA rfl) hu (body ihB) hv e
+  | forallE_accept s _ hu _ hv hne e ihA ihB =>
+    unlift; exact .forallE_accept s (ihA rfl) hu (body ihB) hv hne e
   | sigma_accept s _ hu _ hv e ihA ihB =>
     unlift; exact .sigma_accept s (ihA rfl) hu (body ihB) hv e
   | natCase_zero _ he' _ ihM iha => unlift; exact .natCase_zero (ihM rfl) he' (iha rfl)
@@ -486,10 +487,10 @@ theorem subst_iff (hΔ : ⊢ Δ) :
       unsubst
       exact (Approx.zip hΔ (ihA rfl hA) (Approx.unlift hu.wf (ihb rfl hb))).imp fun _ ⟨g, H⟩ =>
         ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .lam s a hu hw b hy⟩
-    | forallE_accept s hA hu hB hv e ihA ihB =>
+    | forallE_accept s hA hu hB hv hne e ihA ihB =>
       unsubst
       exact (Approx.zip hΔ (ihA rfl hA) (Approx.unlift hu.wf (ihB rfl hB))).imp fun _ ⟨g, H⟩ =>
-        ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .forallE_accept s a hu b hv e⟩
+        ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .forallE_accept s a hu b hv hne e⟩
     | sigma_accept s hA hu hB hv e ihA ihB =>
       unsubst
       exact (Approx.zip hΔ (ihA rfl hA) (Approx.unlift hu.wf (ihB rfl hB))).imp fun _ ⟨g, H⟩ =>
@@ -541,8 +542,8 @@ theorem subst_iff (hΔ : ⊢ Δ) :
     | snd _ ih => exact .snd (ih g rfl)
     | app _ _ ihf iha => exact .app (ihf g rfl) (iha g rfl)
     | lam s _ hu hw _ hy ihA ihb => exact .lam s (ihA g rfl) hu hw (ihb (g.lift hΔ hu.wf) rfl) hy
-    | forallE_accept s _ hu _ hv e ihA ihB =>
-      exact .forallE_accept s (ihA g rfl) hu (ihB (g.lift hΔ hu.wf) rfl) hv e
+    | forallE_accept s _ hu _ hv hne e ihA ihB =>
+      exact .forallE_accept s (ihA g rfl) hu (ihB (g.lift hΔ hu.wf) rfl) hv hne e
     | sigma_accept s _ hu _ hv e ihA ihB =>
       exact .sigma_accept s (ihA g rfl) hu (ihB (g.lift hΔ hu.wf) rfl) hv e
     | natCase_zero _ hz _ ihM iha => exact .natCase_zero (ihM g rfl) hz (iha g rfl)

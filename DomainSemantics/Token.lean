@@ -383,6 +383,17 @@ theorem WF.rows (ht : Γ ⊢ t : A) (hw : w.WF Γ) (h : y.WF Γ) : (Token.rows A
   | join _ _ hx hy ihx ihy => exact .join ihx ihy (mt rows_eq_bot.1 hx) (mt rows_eq_bot.1 hy)
   | _ => refine .row ht hw ?_ trivial; constructor <;> assumption
 
+theorem WF.rows_inv (h : (Token.rows A t w y).WF Γ) (hy : y ≠ .bot) :
+    Γ ⊢ t : A ∧ w.WF Γ ∧ y.WF Γ := by
+  induction y with
+  | bot => cases hy rfl
+  | join x y ih₁ ih₂ =>
+    let .join h₁ h₂ e₁ e₂ := h
+    have ⟨ht, hw, hx⟩ := ih₁ h₁ fun hx => e₁ (rows_eq_bot.2 hx)
+    have ⟨_, _, hy'⟩ := ih₂ h₂ fun hy => e₂ (rows_eq_bot.2 hy)
+    exact ⟨ht, hw, .join hx hy' (fun hx => e₁ (rows_eq_bot.2 hx)) fun hy => e₂ (rows_eq_bot.2 hy)⟩
+  | _ => let .row ht hw hy _ := h; exact ⟨ht, hw, hy⟩
+
 theorem LE.lefts (h : LE Γ x y) : LE Γ (Token.lefts x) (Token.lefts y) := by
   induction h with
   | bot hy => exact .bot hy.lefts
