@@ -2,9 +2,9 @@ import DomainSemantics.Consequences
 
 /-! # The observation model
 
-The model of `observations.tex`: tokens (`Token`), the interpretation of terms as observations
-(`Interp`), the semantic judgements (`Judgement`), soundness of every rule (`Sound`), and its
-consequences (`Inversion`, `Consequences`).
+Tokens (`Token`), the interpretation of terms as observations (`Interp`), the semantic
+judgements (`Judgement`), soundness of every rule (`Sound`), and its consequences
+(`Inversion`, `Consequences`).
 
 Every claim is axiom-checked at build time via `#guard_msgs`. Any `sorryAx` or project-specific
 axiom in a dependency would change a printed axiom list and fail the build, so a successful

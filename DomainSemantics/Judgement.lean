@@ -2,17 +2,15 @@ import DomainSemantics.Interp
 
 /-! # Semantic judgements
 
-Admissible valuations and the semantic judgements (`observations.tex`, Definitions 6.1 and
-6.3). An admissible valuation of `Γ` at the stage `Δ` is a substitution `σ` typing `Γ` at `Δ`
-and a token valuation `ρ` whose tokens realize the substituted variables. Admissibility is
-binary, like `Ctx.SubstEq`: two terms agree (`SoundEq`) when they have the same observations
-along an admissible valuation of two definitionally equal substitutions, and a term is
-semantically typed (`SoundTy`) when, at an admissible valuation, each of its observations is
-below one of its observations that realizes it.
+Admissible valuations and the semantic judgements. An admissible valuation of `Γ` at the stage `Δ`
+is a substitution `σ` typing `Γ` at `Δ` and a token valuation `ρ` whose tokens realize the
+substituted variables. Admissibility is binary, like `Ctx.SubstEq`: two terms agree (`SoundEq`) when
+they have the same observations along an admissible valuation of two definitionally equal
+substitutions, and a term is semantically typed (`SoundTy`) when, at an admissible valuation, each
+of its observations is below one of its observations that realizes it.
 
-The syntax has one sort of terms, so the note's three semantic judgements become one: `Sound Γ t
-t' A` is agreement of `t` and `t'` and semantic typing of `t` (of `t'` too, by
-`SoundTy.of_eq`). -/
+The syntax has one sort of terms, so judgements of types and of terms are one: `Sound Γ t t' A` is
+agreement of `t` and `t'` and semantic typing of `t` (of `t'` too, by `SoundTy.of_eq`). -/
 
 namespace DomainSemantics
 

@@ -12,9 +12,7 @@ can be seen to produce at a stage, under a substitution and a valuation
 of its variables by tokens. A type is interpreted by the tokens it
 accepts, keyed by a term of the type up to definitional equality, so
 typing is realizability: every observation of a well-typed term is below
-one that realizes the term at an observation of its type. The model
-follows `observations.tex`; the module docstrings point to its
-definitions. There is no logical relation and no adequacy theorem: every
+one that realizes the term at an observation of its type. There is no logical relation and no adequacy theorem: every
 syntactic consequence is read off soundness directly, by moving a probe
 observation across a definitional equality (`Inversion.lean`).
 

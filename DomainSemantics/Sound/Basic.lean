@@ -156,8 +156,7 @@ theorem Token.HasType.noAccept (h : HasType Δ t A y T)
   | join _ _ _ _ ih₁ ih₂ => exact ⟨ih₁ H, ih₂ H⟩
   | equiv _ _ h₂ ih => exact (ih H).anti h₂
 
-/-- An observation of a semantic proposition has no acceptance (`observations.tex`,
-Proposition 7.3(a)). -/
+/-- An observation of a semantic proposition has no acceptance. -/
 theorem SoundTy.noAccept (h : SoundTy Γ t .prop) (hA : Adm Δ Γ σ σ ρ) (hx : Interp Δ σ ρ t x) :
     x.NoAccept :=
   have ⟨_, _, _, hxy, hT, hyT⟩ := h hA hx

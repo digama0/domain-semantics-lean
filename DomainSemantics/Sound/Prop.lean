@@ -2,8 +2,7 @@ import DomainSemantics.Sound.Basic
 
 /-! # Soundness: proof irrelevance
 
-`observations.tex`, Proposition 7.3(b): a semantic proof of a semantic proposition observes
-nothing, so any two agree. -/
+A semantic proof of a semantic proposition observes nothing, so any two agree. -/
 
 namespace DomainSemantics
 

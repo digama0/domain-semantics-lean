@@ -1,9 +1,7 @@
 # The observation model: what the definitions are
 
 A map of the proof: what each definition is and why it has the shape it
-has. The specification is `observations.tex` in the gluing-model notes;
-this file says how the Lean follows it and where it departs. The module
-docstrings carry the local detail.
+has. The module docstrings carry the local detail.
 
 Two earlier developments come up for comparison. The **labelled-shape
 model** is the one this replaces (`Old/` until its deletion; see the
@@ -33,8 +31,8 @@ two judgments equivalent after soundness, since the instrumented `trans'`
 is what avoids needing sort uniqueness first.
 
 There is one sort of terms: a type is a term of a sort, `sort true` is
-`Type` and `sort false` is `Prop`. The note's `El`, `Pf` and codes are the
-identity here, which the note's interpretation already makes them.
+`Type` and `sort false` is `Prop`. A type is its own code: there is no
+decoding of codes into types, and none is needed (§2).
 
 **`Ctx.WF Γ`** (`⊢ Γ`), by recursion on the context: every entry has a sort
 typing in the entries before it. `Ctx.WF' Γ` (`⊢₀ Γ`) is the same against the
@@ -58,15 +56,17 @@ reduction and progress, and is defined there, in `Consequences.lean`.
 
 ## 1. Tokens
 
-`Token.lean` is Section 2 of the note, extended with the formers the note
-leaves out.
+A token is a finite piece of information about a value: that a type has
+a given head, that a type accepts something, what a pair's components or
+a function's results are. A value is the ideal of the tokens that hold of
+it (§2).
 
-**`Label`**: the syntax a head records. The note has Π, Σ and `Id`; here
-there are also `unit r`, `nat`, `zero`, `succ` and `refl`, which have no
-components. `Label.WF` asks the components to be well typed, and
-`Label.Equiv` compares labels with the same former and judgementally equal
-components. Its `refl` constructor is what makes the componentless labels
-equivalent to themselves without a case per former.
+**`Label`**: the syntax a head records: Π, Σ and `Id` with their
+components, and `unit r`, `nat`, `zero`, `succ` and `refl` with none.
+`Label.WF` asks the components to be well typed, and `Label.Equiv`
+compares labels with the same former and judgementally equal components.
+Its `refl` constructor is what makes the componentless labels equivalent
+to themselves without a case per former.
 
 **`Same Γ A t B u`**: keys `(A, t)` and `(B, u)` with `Γ ⊢ t ≡ u : A` and the
 types equal at some sort. It is what an acceptance or a row compares its
@@ -79,8 +79,8 @@ so `nat` needs no token constructor of its own.
 
 **`Token.WF`**: every term is well typed where it is used, the argument of
 `left`, `right` and a row's output is atomic, and `bot` is never an argument
-of `join`. It is a separate judgement, as in the note, not part of the type:
-`Token` stays a plain inductive and its constructors take no proofs.
+of `join`. It is a separate judgement, not part of the type: `Token`
+stays a plain inductive and its constructors take no proofs.
 
 **`Token.LE`**, the order, in **cut-free form**: a join is below a token when
 both parts are, an atomic token is below a join when it is below one part,
@@ -97,11 +97,11 @@ ways.
 
 **`sup`, `lefts`, `rights`, `rows`**: the join that drops `bot`, and the
 projections and row-batch of a compound token, which are the join over its
-components (the note's notation for `l(x)` with compound `x`). They are what
-the clauses use where the note writes `l(w) ⊔ r(v)` or a row with a compound
-output.
+components. They are what the clauses use for a pair of compound
+components (`lefts w ⊔ rights v`) or a batch of rows with one argument and
+one input.
 
-**`Token.HasType Γ t A x T`**, realizing (the note's Definition 3.1): `x` is,
+**`Token.HasType Γ t A x T`**, realizing: `x` is,
 up to `≡`, a join of tokens `v` with `accept A t v` below `T`. It is an
 inductive with `bot`, `accept`, `join` and an `equiv` closure, so
 `HasType.sup`, `HasType.mono` (in `T`) and `HasType.move` (along `Same`
@@ -112,28 +112,31 @@ a realizer back to an accepted one.
 
 **`Interp Δ σ ρ e x`** (`Interp.lean`): the token `x` is an observation of the
 term `e` at the stage `Δ`, under the substitution `σ` from `e`'s context to
-`Δ` and the token valuation `ρ`. It is the note's Definition 4.1 as an
-inductive relation rather than a function to ideals.
+`Δ` and the token valuation `ρ`. The observations of a term form an
+ideal: they contain `bot` and are closed under joins and downwards. A type
+is interpreted by its heads and the tokens it accepts, so its
+interpretation is a typing predicate on tokens, and a type is a value like
+any other, which is what `Type : Type` and dependent families need.
 
-**Generators with the order inlined.** The note interprets each former by
-a set of generators and closes it to an ideal. Here `bot` and `join` are
-constructors, and every other constructor is a generator with the case of
-`LE` below it inlined: a head clause takes any `l` with `Label.Equiv Δ l
-l₀`, an acceptance any key `Same` as its own and any contents `Equiv` to
-the generator's, a λ row any key `Same` as the argument and any input above
-the realizer. So `cases` on an `Interp` at an atomic token leaves only the
-generators of the term's own former (`bot` and `join` being refuted by
-atomicity), and the inversions the proof needs are a `cases` each.
-Downward closure (`Interp.le`) is then a theorem, proved like
-`LE.trans`: it suffices for atomic tokens (`Interp.atom_le`), where it is
-transitivity in the inlined case. `Interp.wf` says every observation is well
-formed.
+**Generators with the order inlined.** Each former has a set of
+generators, and its interpretation is the ideal they generate. `bot` and
+`join` are constructors, and every other constructor is a generator with
+the case of `LE` below it inlined: a head clause takes any `l` with
+`Label.Equiv Δ l l₀`, an acceptance any key `Same` as its own and any
+contents `Equiv` to the generator's, a λ row any key `Same` as the
+argument and any input above the realizer. So `cases` on an `Interp` at
+an atomic token leaves only the generators of the term's own former
+(`bot` and `join` being refuted by atomicity), and the inversions the
+proof needs are a `cases` each. Downward closure (`Interp.le`) is then a
+theorem, proved like `LE.trans`: it suffices for atomic tokens
+(`Interp.atom_le`), where it is transitivity in the inlined case.
+`Interp.wf` says every observation is well formed.
 
-**The clauses**, against the note:
+**The clauses**:
 
 - **Universes** have no head. `type` accepts every token, and `prop` every
-  token with no acceptance among its join components (`NoAccept`), which is
-  the note's `Prop`. So a proposition's codes already accept nothing, and
+  token with no acceptance among its join components (`NoAccept`): read as
+  a type, such a token accepts nothing. So a proposition's codes already accept nothing, and
   proof irrelevance is a theorem about realizers (§4), not a decoding.
 - **Π and Σ** have a head clause (`forallE`, `sigma`) and an acceptance
   clause (`forallE_accept`, `sigma_accept`). A Π-type accepts the rows of `f`
@@ -158,32 +161,32 @@ formed.
   `M[σ] ≡ zero` or `M[σ] ≡ succ n`, the successor branch reading the body at
   `n` and a realizer `w` of `n` that is the numeral's predecessor
   (`lefts w`).
-- **The fixed point** (`Y`) is the note's tree of steps, flattened: a step
-  is a realizer `w` of `Y A b` that is itself an observation of `Y A b`
-  (the smaller tree), and an observation of the body at `w`. The relation
-  being inductive is what makes the tree finite.
+- **The fixed point** (`Y`) is observed in steps: a step is a realizer `w`
+  of `Y A b` that is itself an observation of `Y A b`, by an earlier step,
+  and an observation of the body at `w`. The relation being inductive is
+  what makes every observation a finite tree of steps.
 - **Transport** (`tr`) observes the tokens below an observation `w` of the
   transported term that realizes the transport at the motive read at the
   target endpoint, at an observation `n` of that endpoint.
 
-**Departures from the note.** One sort of terms instead of types and codes;
-the extra formers (`unit`, `nat`, `natCase`, `star`); `Prop` and
-proof-relevant `refl` as above; and `id_refl`'s endpoint premise
-`a[σ] ≡ b[σ]`, which the note has no clause for. Without the premise the key
-`(id A a b, refl a)` could not be transported across a change of
-substitution, and getting `a ≡ b` from the key's typing would need
-inversion of the identity type, which comes after soundness.
+**`id_refl`'s endpoint premise.** The clause asks `a[σ] ≡ b[σ]` outright.
+Without it the key `(id A a b, refl a)` could not be transported across a
+change of substitution, and getting `a ≡ b` from the key's typing would
+need inversion of the identity type, which comes after soundness.
 
 ## 3. Finite support, and the semantic judgements
 
-**`Valuation = Nat → Token`**: the note's token environments, with
-`push`, pointwise `WF` and `LE`. The note's Remark 6.2 is why observation
-environments are not needed.
+**`Valuation = Nat → Token`**, one token per variable, with `push`,
+pointwise `WF` and `LE`. A variable could stand for a whole ideal of
+tokens, as it does after a substitution, but finite support (below) says
+that every observation uses only one token of it, so token valuations
+lose nothing.
 
 **Substitution is finite support.** `Interp.subst_iff`: an observation of
 `e[τ]` is an observation of `e` at a valuation `ρ'` that gathers one
 observation of each `τ i` (`Valuation.Approx`), read at the composite
-substitution. From left to right this is the note's Proposition 5.1: the
+substitution. From left to right this is **finite support**: an
+observation uses only finitely much information about the variables. The
 proof collects, by induction on the observation, a finite piece of
 information about each variable, joining what two subderivations gather
 (`Approx.zip`), and moves the bound variable unchanged under a binder
@@ -196,10 +199,10 @@ read at one observation of `a`. This is what makes β and the unfolding of
 **`Adm Δ Γ σ σ' ρ`**, admissibility (`Judgement.lean`): `⊢ Δ`,
 `Ctx.SubstEq Δ σ σ' Γ`, a well-formed `ρ`, and for each variable an
 observation `T` of its type, at both substitutions, at which `ρ i` realizes
-`σ i`. The note relates two valuations; here admissibility is **binary**,
-like `Ctx.SubstEq`: one token valuation along two definitionally equal
-substitutions. The note's related valuations have equivalent tokens, so
-by monotonicity a single valuation loses nothing.
+`σ i`. Admissibility is **binary**, like `Ctx.SubstEq`: one token
+valuation along two definitionally equal substitutions. Two valuations
+with equivalent tokens would be the general form, but by monotonicity a
+single valuation loses nothing.
 `Adm.symm`, `Adm.left` and `Adm.right` move between the two sides and the
 diagonal, and `Adm.push` extends under a binder.
 
@@ -208,14 +211,13 @@ have the same observations, `t` at `σ` and `t'` at `σ'`.
 
 **`SoundTy Γ t A`**, semantic typing: at every admissible diagonal
 valuation, each observation of `t` is below an observation of `t` that
-realizes `t[σ] : A[σ]` at an observation of `A`. This is the note's
-realizing judgement read per observation.
+realizes `t[σ] : A[σ]` at an observation of `A`: the value of `t` is
+generated by realizers.
 
 **`Sound Γ t t' A`** is agreement of `t` and `t'` and semantic typing of `t`.
-The note has three semantic judgements (types, type equality, term
-equality); with one sort of terms they are one, and the syntactic
-judgement, which the note glues in, is the induction's own hypothesis, so
-the record carries only what the model adds. Semantic typing of `t'`
+With one sort of terms, the judgements of types, type equality and term
+equality are one. The syntactic judgement is the induction's own
+hypothesis, so the record carries only what the model adds. Semantic typing of `t'`
 follows (`SoundTy.of_eq`).
 
 ## 4. Soundness

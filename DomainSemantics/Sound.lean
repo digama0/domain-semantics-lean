@@ -6,8 +6,8 @@ import DomainSemantics.Sound.Id
 
 /-! # Soundness
 
-Every derivable judgement is semantically valid (`observations.tex`, Theorem 7.4): by induction
-on the derivation, one lemma per rule. -/
+Every derivable judgement is semantically valid: by induction on the derivation, one lemma per
+rule. -/
 
 namespace DomainSemantics
 

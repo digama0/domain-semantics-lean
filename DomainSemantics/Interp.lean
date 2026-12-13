@@ -3,8 +3,8 @@ import DomainSemantics.Token
 /-! # The interpretation
 
 `Interp Δ σ ρ e x` says that the token `x` is an observation of the term `e` at the stage `Δ`,
-under the substitution `σ` (from the context of `e` to `Δ`) and the token environment `ρ`
-(`observations.tex`, Definition 4.1). The interpretation of `e` is an ideal of tokens, and the
+under the substitution `σ` (from the context of `e` to `Δ`) and the token environment `ρ`.
+The interpretation of `e` is an ideal of tokens, and the
 relation presents it the way `Token.LE` presents the order: `bot` and `join` are constructors,
 and every other constructor is a generator with the case of `LE` below it inlined. Heads
 compare by `Label.Equiv`, acceptances by `Same` keys and equivalent contents, and rows by
