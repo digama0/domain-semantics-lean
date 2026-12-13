@@ -362,6 +362,12 @@ def rows (A t : Term) (w : Token) : Token → Token
 theorem rows_of_atomic (h : y.Atomic) : rows A t w y = row A t w y := by
   cases y <;> first | rfl | cases h
 
+theorem lefts_of_atomic (h : x.Atomic) : lefts x = left x := by
+  cases x <;> first | rfl | cases h
+
+theorem rights_of_atomic (h : x.Atomic) : rights x = right x := by
+  cases x <;> first | rfl | cases h
+
 theorem lefts_eq_bot : lefts x = bot ↔ x = bot := by cases x <;> simp [lefts]
 
 theorem rights_eq_bot : rights x = bot ↔ x = bot := by cases x <;> simp [rights]
@@ -445,6 +451,46 @@ theorem LE.row_of_rows (h : LE Γ x (Token.rows A u w v)) (hx : x.Atomic) :
   | bot => cases hx.ne_bot h.eq_bot
   | join v₁ v₂ ih₁ ih₂ => exact (h.atomic_join hx).elim ih₁ ih₂
   | _ => cases h <;> first | exact ⟨_, _, _, _, rfl⟩ | cases hx
+
+/-- An atomic token below a `sup` is below one of its parts. -/
+theorem LE.atomic_sup (hx : x.Atomic) (h : LE Γ x (sup y z)) : LE Γ x y ∨ LE Γ x z := by
+  obtain rfl | ey := Decidable.em (y = .bot)
+  · exact .inr h
+  obtain rfl | ez := Decidable.em (z = .bot)
+  · exact .inl (sup_bot_right (x := y) ▸ h :)
+  exact (sup_of_ne ey ez ▸ h).atomic_join hx
+
+theorem LE.left_lefts (h : LE Γ (.left x) (Token.lefts w)) (hw : w.WF Γ) : LE Γ x w := by
+  induction w with
+  | bot => cases h.eq_bot
+  | join w₁ w₂ ih₁ ih₂ =>
+    let .join hw₁ hw₂ _ _ := hw
+    obtain h | h := h.atomic_join (by trivial)
+    · exact .inl (ih₁ h hw₁) hw
+    · exact .inr (ih₂ h hw₂) hw
+  | _ => let .left h _ _ := h; exact h
+
+theorem LE.right_rights (h : LE Γ (.right x) (Token.rights w)) (hw : w.WF Γ) : LE Γ x w := by
+  induction w with
+  | bot => cases h.eq_bot
+  | join w₁ w₂ ih₁ ih₂ =>
+    let .join hw₁ hw₂ _ _ := hw
+    obtain h | h := h.atomic_join (by trivial)
+    · exact .inl (ih₁ h hw₁) hw
+    · exact .inr (ih₂ h hw₂) hw
+  | _ => let .right h _ _ := h; exact h
+
+theorem LE.left_rights (h : LE Γ (.left x) (Token.rights v)) : False := by
+  induction v with
+  | bot => cases h.eq_bot
+  | join _ _ ih₁ ih₂ => exact (h.atomic_join (by trivial)).elim ih₁ ih₂
+  | _ => cases h
+
+theorem LE.right_lefts (h : LE Γ (.right x) (Token.lefts v)) : False := by
+  induction v with
+  | bot => cases h.eq_bot
+  | join _ _ ih₁ ih₂ => exact (h.atomic_join (by trivial)).elim ih₁ ih₂
+  | _ => cases h
 
 /-! ## Realizers -/
 
