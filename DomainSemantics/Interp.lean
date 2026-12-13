@@ -407,6 +407,11 @@ theorem Gather.lift (hw : w.WF Δ)
   rw [← Subst.lift_comp_cons]
   exact H fun | 0 => (bvar_le (ρ := ρ.cons w) (g 0) hw :) | i+1 => hρ i
 
+theorem Gather.cons (g : Gather Δ σ ρ τ ρ') (hΔ : ⊢ Δ) (hw : w.WF Δ) :
+    Gather Δ (σ.cons u) (ρ.cons w) τ.lift (ρ'.cons w)
+  | 0 => .bvar (.refl hΔ hw)
+  | i+1 => lift'_of (g i)
+
 set_option hygiene false in
 /-- Invert the term `e.subst τ` at a generator: a variable gathers its own observation, and
 otherwise the keys are read at the composite substitution. -/
@@ -415,79 +420,118 @@ local macro "unsubst" : tactic => `(tactic|
     | exact Gather.var h₀ he
     | cases he; try simp only [subst_subst, ← Subst.comp_lift, Subst.lift_comp_cons] at *))
 
-/-- Finite support: an observation of `e.subst τ` gathers one observation of each `τ i`, and is
-an observation of `e` at the gathered environment. -/
-theorem gather (hΔ : ⊢ Δ) (h : Interp Δ σ ρ (e.subst τ) x) :
-    ∃ ρ', Gather Δ σ ρ τ ρ' ∧ Interp Δ (τ.comp σ) ρ' e x := by
-  suffices ∃ ρ', Gather Δ σ ρ τ ρ' ∧ ∀ {ρ''}, Env.LE Δ ρ' ρ'' → Interp Δ (τ.comp σ) ρ'' e x by
-    obtain ⟨ρ', g, H⟩ := this
-    exact ⟨ρ', g, H fun i => .refl hΔ (g i).wf⟩
-  generalize he : e.subst τ = e' at h
-  have h₀ := h
-  induction h generalizing e τ with
-  | bot => exact Gather.nil fun _ => .bot
-  | join h₁ h₂ hx hy ih₁ ih₂ =>
-    exact (Gather.zip hΔ (ih₁ he h₁) (ih₂ he h₂)).imp fun _ ⟨g, H⟩ =>
-      ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .join a b hx hy⟩
-  | bvar => unsubst
-  | type s hy => unsubst; exact Gather.nil fun _ => .type s hy
-  | prop s hy hn => unsubst; exact Gather.nil fun _ => .prop s hy hn
-  | unit el => unsubst; exact Gather.nil fun _ => .unit el
-  | nat el => unsubst; exact Gather.nil fun _ => .nat el
-  | zero el => unsubst; exact Gather.nil fun _ => .zero el
-  | succ el => unsubst; exact Gather.nil fun _ => .succ el
-  | forallE el => unsubst; exact Gather.nil fun _ => .forallE el
-  | sigma el => unsubst; exact Gather.nil fun _ => .sigma el
-  | id el => unsubst; exact Gather.nil fun _ => .id el
-  | refl el => unsubst; exact Gather.nil fun _ => .refl el
-  | nat_zero s e => unsubst; exact Gather.nil fun _ => .nat_zero s e
-  | id_refl s e => unsubst; exact Gather.nil fun _ => .id_refl s e
-  | nat_succ s hT hn e ih =>
-    unsubst
-    exact (ih (e := .nat) rfl hT).imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => .nat_succ s (H hρ) hn e⟩
-  | succ_left h ha ih =>
-    unsubst; exact (ih rfl h).imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => .succ_left (H hρ) ha⟩
-  | pair_left h ha ih =>
-    unsubst; exact (ih rfl h).imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => .pair_left (H hρ) ha⟩
-  | pair_right h ha ih =>
-    unsubst; exact (ih rfl h).imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => .pair_right (H hρ) ha⟩
-  | fst h ih => unsubst; exact (ih rfl h).imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => .fst (H hρ)⟩
-  | snd h ih => unsubst; exact (ih rfl h).imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => .snd (H hρ)⟩
-  | app hf ha ihf iha =>
-    unsubst
-    exact (Gather.zip hΔ (ihf rfl hf) (iha rfl ha)).imp fun _ ⟨g, H⟩ =>
-      ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .app a b⟩
-  | lam s hA hu hw hb hy ihA ihb =>
-    unsubst
-    exact (Gather.zip hΔ (ihA rfl hA) (Gather.lift hu.wf (ihb rfl hb))).imp fun _ ⟨g, H⟩ =>
-      ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .lam s a hu hw b hy⟩
-  | forallE_accept s hA hu hB hv e ihA ihB =>
-    unsubst
-    exact (Gather.zip hΔ (ihA rfl hA) (Gather.lift hu.wf (ihB rfl hB))).imp fun _ ⟨g, H⟩ =>
-      ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .forallE_accept s a hu b hv e⟩
-  | sigma_accept s hA hu hB hv e ihA ihB =>
-    unsubst
-    exact (Gather.zip hΔ (ihA rfl hA) (Gather.lift hu.wf (ihB rfl hB))).imp fun _ ⟨g, H⟩ =>
-      ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .sigma_accept s a hu b hv e⟩
-  | natCase_zero hM hz ha ihM iha =>
-    unsubst
-    exact (Gather.zip hΔ (ihM rfl hM) (iha rfl ha)).imp fun _ ⟨g, H⟩ =>
-      ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .natCase_zero a hz b⟩
-  | natCase_succ hM hl hs hT hn hb ihM ihl ihT ihb =>
-    unsubst
-    have := Gather.zip hΔ (Gather.zip hΔ (ihM rfl hM) (ihl rfl hl))
-      (Gather.zip hΔ (ihT (e := .nat) rfl hT) (Gather.lift hn.wf (ihb rfl hb)))
-    exact this.imp fun _ ⟨g, H⟩ =>
-      ⟨g, fun hρ => let ⟨⟨a, b⟩, c, d⟩ := H hρ; .natCase_succ a b hs c hn d⟩
-  | Y hA hw hY hb ihA ihY ihb =>
-    unsubst; simp only [Term.subst, subst_subst, ← Subst.comp_lift] at hw hb ihb
-    have := Gather.zip hΔ (Gather.zip hΔ (ihA rfl hA) (ihY (e := .Y _ _) rfl hY))
-      (Gather.lift hw.wf (ihb rfl hb))
-    exact this.imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => let ⟨⟨a, b⟩, c⟩ := H hρ; .Y a hw b c⟩
-  | tr hX hb hC hw hyw ihX ihb ihC =>
-    unsubst; simp only [Term.subst, subst_subst, ← Subst.comp_lift] at hw
-    have := Gather.zip hΔ (Gather.zip hΔ (ihX rfl hX) (ihb rfl hb))
-      (Gather.lift hb.wf (ihC rfl hC))
-    exact this.imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => let ⟨⟨a, b⟩, c⟩ := H hρ; .tr a b c hw hyw⟩
+/-- Substitution: an observation of `e.subst τ` is an observation of `e` at an environment of
+observations of the `τ i`. From left to right this is finite support: the observation gathers
+one observation of each `τ i`. -/
+theorem subst_iff (hΔ : ⊢ Δ) :
+    Interp Δ σ ρ (e.subst τ) x ↔ ∃ ρ', Gather Δ σ ρ τ ρ' ∧ Interp Δ (τ.comp σ) ρ' e x := by
+  refine ⟨fun h => ?_, ?_⟩
+  · suffices ∃ ρ', Gather Δ σ ρ τ ρ' ∧ ∀ {ρ''}, Env.LE Δ ρ' ρ'' → Interp Δ (τ.comp σ) ρ'' e x by
+      obtain ⟨ρ', g, H⟩ := this
+      exact ⟨ρ', g, H fun i => .refl hΔ (g i).wf⟩
+    generalize he : e.subst τ = e' at h
+    have h₀ := h
+    induction h generalizing e τ with
+    | bot => exact Gather.nil fun _ => .bot
+    | join h₁ h₂ hx hy ih₁ ih₂ =>
+      exact (Gather.zip hΔ (ih₁ he h₁) (ih₂ he h₂)).imp fun _ ⟨g, H⟩ =>
+        ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .join a b hx hy⟩
+    | bvar => unsubst
+    | type s hy => unsubst; exact Gather.nil fun _ => .type s hy
+    | prop s hy hn => unsubst; exact Gather.nil fun _ => .prop s hy hn
+    | unit el => unsubst; exact Gather.nil fun _ => .unit el
+    | nat el => unsubst; exact Gather.nil fun _ => .nat el
+    | zero el => unsubst; exact Gather.nil fun _ => .zero el
+    | succ el => unsubst; exact Gather.nil fun _ => .succ el
+    | forallE el => unsubst; exact Gather.nil fun _ => .forallE el
+    | sigma el => unsubst; exact Gather.nil fun _ => .sigma el
+    | id el => unsubst; exact Gather.nil fun _ => .id el
+    | refl el => unsubst; exact Gather.nil fun _ => .refl el
+    | nat_zero s e => unsubst; exact Gather.nil fun _ => .nat_zero s e
+    | id_refl s e => unsubst; exact Gather.nil fun _ => .id_refl s e
+    | nat_succ s hT hn e ih =>
+      unsubst
+      exact (ih (e := .nat) rfl hT).imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => .nat_succ s (H hρ) hn e⟩
+    | succ_left h ha ih =>
+      unsubst; exact (ih rfl h).imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => .succ_left (H hρ) ha⟩
+    | pair_left h ha ih =>
+      unsubst; exact (ih rfl h).imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => .pair_left (H hρ) ha⟩
+    | pair_right h ha ih =>
+      unsubst; exact (ih rfl h).imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => .pair_right (H hρ) ha⟩
+    | fst h ih => unsubst; exact (ih rfl h).imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => .fst (H hρ)⟩
+    | snd h ih => unsubst; exact (ih rfl h).imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => .snd (H hρ)⟩
+    | app hf ha ihf iha =>
+      unsubst
+      exact (Gather.zip hΔ (ihf rfl hf) (iha rfl ha)).imp fun _ ⟨g, H⟩ =>
+        ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .app a b⟩
+    | lam s hA hu hw hb hy ihA ihb =>
+      unsubst
+      exact (Gather.zip hΔ (ihA rfl hA) (Gather.lift hu.wf (ihb rfl hb))).imp fun _ ⟨g, H⟩ =>
+        ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .lam s a hu hw b hy⟩
+    | forallE_accept s hA hu hB hv e ihA ihB =>
+      unsubst
+      exact (Gather.zip hΔ (ihA rfl hA) (Gather.lift hu.wf (ihB rfl hB))).imp fun _ ⟨g, H⟩ =>
+        ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .forallE_accept s a hu b hv e⟩
+    | sigma_accept s hA hu hB hv e ihA ihB =>
+      unsubst
+      exact (Gather.zip hΔ (ihA rfl hA) (Gather.lift hu.wf (ihB rfl hB))).imp fun _ ⟨g, H⟩ =>
+        ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .sigma_accept s a hu b hv e⟩
+    | natCase_zero hM hz ha ihM iha =>
+      unsubst
+      exact (Gather.zip hΔ (ihM rfl hM) (iha rfl ha)).imp fun _ ⟨g, H⟩ =>
+        ⟨g, fun hρ => let ⟨a, b⟩ := H hρ; .natCase_zero a hz b⟩
+    | natCase_succ hM hl hs hT hn hb ihM ihl ihT ihb =>
+      unsubst
+      have := Gather.zip hΔ (Gather.zip hΔ (ihM rfl hM) (ihl rfl hl))
+        (Gather.zip hΔ (ihT (e := .nat) rfl hT) (Gather.lift hn.wf (ihb rfl hb)))
+      exact this.imp fun _ ⟨g, H⟩ =>
+        ⟨g, fun hρ => let ⟨⟨a, b⟩, c, d⟩ := H hρ; .natCase_succ a b hs c hn d⟩
+    | Y hA hw hY hb ihA ihY ihb =>
+      unsubst; simp only [Term.subst, subst_subst, ← Subst.comp_lift] at hw hb ihb
+      have := Gather.zip hΔ (Gather.zip hΔ (ihA rfl hA) (ihY (e := .Y _ _) rfl hY))
+        (Gather.lift hw.wf (ihb rfl hb))
+      exact this.imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => let ⟨⟨a, b⟩, c⟩ := H hρ; .Y a hw b c⟩
+    | tr hX hb hC hw hyw ihX ihb ihC =>
+      unsubst; simp only [Term.subst, subst_subst, ← Subst.comp_lift] at hw
+      have := Gather.zip hΔ (Gather.zip hΔ (ihX rfl hX) (ihb rfl hb))
+        (Gather.lift hb.wf (ihC rfl hC))
+      exact this.imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => let ⟨⟨a, b⟩, c⟩ := H hρ; .tr a b c hw hyw⟩
+  · rintro ⟨ρ', g, h⟩
+    generalize hσ : τ.comp σ = σ' at h
+    induction h generalizing σ ρ τ with
+      (subst hσ; try simp only [Subst.comp_lift, ← Subst.lift_comp_cons, ← subst_subst] at *)
+    | bot => exact .bot
+    | join _ _ hx hy ih₁ ih₂ => exact .join (ih₁ g rfl) (ih₂ g rfl) hx hy
+    | bvar h => exact (g _).le hΔ h
+    | type s hy => exact .type s hy
+    | prop s hy hn => exact .prop s hy hn
+    | unit el => exact .unit el
+    | nat el => exact .nat el
+    | zero el => exact .zero el
+    | succ el => exact .succ el
+    | forallE el => exact .forallE el
+    | sigma el => exact .sigma el
+    | id el => exact .id el
+    | refl el => exact .refl el
+    | nat_zero s e => exact .nat_zero s e
+    | id_refl s e => exact .id_refl s e
+    | nat_succ s _ hn e ih => exact .nat_succ s (ih g rfl) hn e
+    | succ_left _ ha ih => exact .succ_left (ih g rfl) ha
+    | pair_left _ ha ih => exact .pair_left (ih g rfl) ha
+    | pair_right _ ha ih => exact .pair_right (ih g rfl) ha
+    | fst _ ih => exact .fst (ih g rfl)
+    | snd _ ih => exact .snd (ih g rfl)
+    | app _ _ ihf iha => exact .app (ihf g rfl) (iha g rfl)
+    | lam s _ hu hw _ hy ihA ihb => exact .lam s (ihA g rfl) hu hw (ihb (g.cons hΔ hu.wf) rfl) hy
+    | forallE_accept s _ hu _ hv e ihA ihB =>
+      exact .forallE_accept s (ihA g rfl) hu (ihB (g.cons hΔ hu.wf) rfl) hv e
+    | sigma_accept s _ hu _ hv e ihA ihB =>
+      exact .sigma_accept s (ihA g rfl) hu (ihB (g.cons hΔ hu.wf) rfl) hv e
+    | natCase_zero _ hz _ ihM iha => exact .natCase_zero (ihM g rfl) hz (iha g rfl)
+    | natCase_succ _ _ hs _ hn _ ihM ihl ihT ihb =>
+      exact .natCase_succ (ihM g rfl) (ihl g rfl) hs (ihT g rfl) hn (ihb (g.cons hΔ hn.wf) rfl)
+    | Y _ hw _ _ ihA ihY ihb => exact .Y (ihA g rfl) hw (ihY g rfl) (ihb (g.cons hΔ hw.wf) rfl)
+    | tr _ hb _ hw hyw ihX ihb ihC =>
+      exact .tr (ihX g rfl) (ihb g rfl) (ihC (g.cons hΔ hb.wf) rfl) hw hyw
 
 end Interp
