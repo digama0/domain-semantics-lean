@@ -415,10 +415,13 @@ local macro "unsubst" : tactic => `(tactic|
     | exact Gather.var h₀ he
     | cases he; try simp only [subst_subst, ← Subst.comp_lift, Subst.lift_comp_cons] at *))
 
-/-- Finite support: an observation of `e.subst τ` gathers finitely many observations of the
-`τ i`, one token for each variable, and is an observation of `e` at every larger environment. -/
+/-- Finite support: an observation of `e.subst τ` gathers one observation of each `τ i`, and is
+an observation of `e` at the gathered environment. -/
 theorem gather (hΔ : ⊢ Δ) (h : Interp Δ σ ρ (e.subst τ) x) :
-    ∃ ρ', Gather Δ σ ρ τ ρ' ∧ ∀ {ρ''}, Env.LE Δ ρ' ρ'' → Interp Δ (τ.comp σ) ρ'' e x := by
+    ∃ ρ', Gather Δ σ ρ τ ρ' ∧ Interp Δ (τ.comp σ) ρ' e x := by
+  suffices ∃ ρ', Gather Δ σ ρ τ ρ' ∧ ∀ {ρ''}, Env.LE Δ ρ' ρ'' → Interp Δ (τ.comp σ) ρ'' e x by
+    obtain ⟨ρ', g, H⟩ := this
+    exact ⟨ρ', g, H fun i => .refl hΔ (g i).wf⟩
   generalize he : e.subst τ = e' at h
   have h₀ := h
   induction h generalizing e τ with
