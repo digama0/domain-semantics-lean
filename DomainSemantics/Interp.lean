@@ -129,8 +129,10 @@ inductive Interp (Δ : List Term) : Subst → Valuation → Term → Token → P
     Interp Δ σ ρ (.Y A b) x
   | id : Label.Equiv Δ l (.id r (A.subst σ) (a.subst σ) (b.subst σ)) →
     Interp Δ σ ρ (.id r A a b) (.head l)
+  /-- A proof-relevant identity type accepts `refl` when its endpoints are equal. -/
   | id_refl : Same Δ D t' (.id true (A.subst σ) (a.subst σ) (b.subst σ)) (.refl true (a.subst σ)) →
-    Token.Equiv Δ y (.head .refl) → Interp Δ σ ρ (.id true A a b) (.accept D t' y)
+    Δ ⊢ a.subst σ ≡ b.subst σ : A.subst σ → Token.Equiv Δ y (.head .refl) →
+    Interp Δ σ ρ (.id true A a b) (.accept D t' y)
   | refl : Label.Equiv Δ l .refl → Interp Δ σ ρ (.refl true a) (.head l)
   /-- Transport passes the observations of the transported term that realize the transport at
   the motive read at the target endpoint. -/
@@ -151,7 +153,7 @@ theorem wf (h : Interp Δ σ ρ e x) : x.WF Δ := by
   | unit el | nat el | zero el | succ el | forallE el | sigma el | id el | refl el =>
     exact .head el.wf.1
   | nat_zero s e | nat_succ s _ _ e | forallE_accept s _ _ _ _ _ e | sigma_accept s _ _ _ _ e
-  | id_refl s e => exact .accept s.1.hasType.1 e.1.wf.1
+  | id_refl s _ e => exact .accept s.1.hasType.1 e.1.wf.1
   | succ_left _ hx ih | pair_left _ hx ih => exact .left ih hx
   | pair_right _ hx ih => exact .right ih hx
   | app _ _ ih => let .row _ _ hy _ := ih; exact hy
@@ -187,8 +189,8 @@ theorem atom_le (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) :
   | sigma_accept s hA hu hB hv e =>
     exact fun _ (.accept s' b₁ b₂) =>
       .sigma_accept (s'.trans s) hA hu hB hv (Equiv.trans hΔ ⟨b₁, b₂⟩ e)
-  | id_refl s e =>
-    exact fun _ (.accept s' b₁ b₂) => .id_refl (s'.trans s) (Equiv.trans hΔ ⟨b₁, b₂⟩ e)
+  | id_refl s he e =>
+    exact fun _ (.accept s' b₁ b₂) => .id_refl (s'.trans s) he (Equiv.trans hΔ ⟨b₁, b₂⟩ e)
   | succ_left _ _ ih => exact fun _ (.left b ha _) => .succ_left (ih ha b) ha
   | pair_left _ _ ih => exact fun _ (.left b ha _) => .pair_left (ih ha b) ha
   | pair_right _ _ ih => exact fun _ (.right b ha _) => .pair_right (ih ha b) ha
@@ -258,7 +260,7 @@ theorem mono (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) (hρ : ρ.LE Δ ρ') : Int
   | id el => exact .id el
   | refl el => exact .refl el
   | nat_zero s e => exact .nat_zero s e
-  | id_refl s e => exact .id_refl s e
+  | id_refl s he e => exact .id_refl s he e
   | nat_succ s _ hn e ih => exact .nat_succ s (ih hρ) hn e
   | succ_left _ ha ih => exact .succ_left (ih hρ) ha
   | pair_left _ ha ih => exact .pair_left (ih hρ) ha
@@ -299,7 +301,7 @@ theorem lift'_of (h : Interp Δ (σ.lift_l l) (ρ.lift_l l) e x) : Interp Δ σ 
   | id el => exact .id el
   | refl el => exact .refl el
   | nat_zero s e => exact .nat_zero s e
-  | id_refl s e => exact .id_refl s e
+  | id_refl s he e => exact .id_refl s he e
   | nat_succ s _ hn e ih => exact .nat_succ s (ih rfl rfl) hn e
   | succ_left _ ha ih => exact .succ_left (ih rfl rfl) ha
   | pair_left _ ha ih => exact .pair_left (ih rfl rfl) ha
@@ -351,7 +353,7 @@ theorem of_lift' (h : Interp Δ σ ρ (e.lift' l) x) : Interp Δ (σ.lift_l l) (
   | id el => unlift; exact .id el
   | refl el => unlift; exact .refl el
   | nat_zero s e => unlift; exact .nat_zero s e
-  | id_refl s e => unlift; exact .id_refl s e
+  | id_refl s he e => unlift; exact .id_refl s he e
   | nat_succ s _ hn e ih => unlift; exact .nat_succ s (ih (e := .nat) (l := l) rfl) hn e
   | succ_left _ ha ih => unlift; exact .succ_left (ih rfl) ha
   | pair_left _ ha ih => unlift; exact .pair_left (ih rfl) ha
@@ -480,7 +482,7 @@ theorem subst_iff (hΔ : ⊢ Δ) :
     | id el => unsubst; exact Approx.nil fun _ => .id el
     | refl el => unsubst; exact Approx.nil fun _ => .refl el
     | nat_zero s e => unsubst; exact Approx.nil fun _ => .nat_zero s e
-    | id_refl s e => unsubst; exact Approx.nil fun _ => .id_refl s e
+    | id_refl s he e => unsubst; exact Approx.nil fun _ => .id_refl s he e
     | nat_succ s hT hn e ih =>
       unsubst
       exact (ih (e := .nat) rfl hT).imp fun _ ⟨g, H⟩ => ⟨g, fun hρ => .nat_succ s (H hρ) hn e⟩
@@ -546,7 +548,7 @@ theorem subst_iff (hΔ : ⊢ Δ) :
     | id el => exact .id el
     | refl el => exact .refl el
     | nat_zero s e => exact .nat_zero s e
-    | id_refl s e => exact .id_refl s e
+    | id_refl s he e => exact .id_refl s he e
     | nat_succ s _ hn e ih => exact .nat_succ s (ih g rfl) hn e
     | succ_left _ ha ih => exact .succ_left (ih g rfl) ha
     | pair_left _ ha ih => exact .pair_left (ih g rfl) ha
