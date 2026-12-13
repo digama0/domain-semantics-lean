@@ -27,14 +27,11 @@ theorem Sound.defeqDF (hAB : Γ ⊢ A ≡ B : .sort u) (hAB' : Sound Γ A B (.so
     (ht : Γ ⊢ t ≡ t' : A) (h : Sound Γ t t' A) : Sound Γ t t' B :=
   ⟨h.eq, h.ty.of_tyEq hAB hAB'.eq ht.hasType.1⟩
 
-theorem Interp.bvar_iff (hw : (ρ i).WF Δ) : Interp Δ σ ρ (.bvar i) x ↔ Token.LE Δ x (ρ i) :=
-  ⟨(·.bvar_le hw), .bvar⟩
-
 theorem Sound.bvar (hl : Lookup Γ i A) : Sound Γ (.bvar i) (.bvar i) A := by
-  refine ⟨fun _ _ _ _ hA _ => (Interp.bvar_iff (hA.wf _)).trans (Interp.bvar_iff (hA.wf _)).symm,
-    fun _ _ _ hA _ hx => ?_⟩
-  have ⟨T, hT, _, hRT⟩ := hA.lookup hl
-  exact ⟨_, T, .bvar (.refl hA.ctx (hA.wf _)), hx.bvar_le (hA.wf _), hT, hRT⟩
+  refine ⟨fun _ _ _ _ hA _ => ?_, fun _ _ _ hA _ hx => ?_⟩
+  · exact (Interp.bvar_iff (hA.wf _)).trans (Interp.bvar_iff (hA.wf _)).symm
+  · have ⟨T, hT, _, hRT⟩ := hA.lookup hl
+    exact ⟨_, T, .bvar (.refl hA.ctx (hA.wf _)), hx.bvar_le (hA.wf _), hT, hRT⟩
 
 /-! ## Constants -/
 
@@ -46,9 +43,7 @@ def Term.IsConst : Term → Prop
 namespace Interp
 
 /-- The observations of a constant do not depend on the substitution or the valuation. -/
-theorem restage (h : Interp Δ σ ρ e x)
-    (he : e.IsConst) :
-    Interp Δ σ' ρ' e x := by
+theorem restage (h : Interp Δ σ ρ e x) (he : e.IsConst) : Interp Δ σ' ρ' e x := by
   induction h with
   | bot => exact .bot
   | join _ _ hx hy ih₁ ih₂ => exact .join (ih₁ he) (ih₂ he) hx hy
@@ -73,7 +68,7 @@ theorem star_eq_bot (h : Interp Δ σ ρ (.star r) x) : x = .bot := by
   | bot => rfl
   | join _ _ hx _ ih₁ => cases hx (ih₁ rfl)
 
-theorem zero_le (h : Interp Δ σ ρ .zero x) : Token.LE Δ x (.head .zero) := by
+theorem zero_le (h : Interp Δ σ ρ .zero x) : x.LE Δ (.head .zero) := by
   generalize e : Term.zero = t at h
   induction h with cases e
   | bot => exact .bot (.head trivial)
@@ -82,8 +77,7 @@ theorem zero_le (h : Interp Δ σ ρ .zero x) : Token.LE Δ x (.head .zero) := b
 
 end Interp
 
-theorem Sound.const (he : e.IsConst)
-    (h : SoundTy Γ e A) : Sound Γ e e A :=
+theorem Sound.const (he : e.IsConst) (h : SoundTy Γ e A) : Sound Γ e e A :=
   ⟨fun _ _ _ _ _ _ => ⟨(·.restage he), (·.restage he)⟩, h⟩
 
 /-- `Type` accepts every token, so each observation of a type code is its own realizer. -/

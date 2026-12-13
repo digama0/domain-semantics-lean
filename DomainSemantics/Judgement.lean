@@ -49,7 +49,7 @@ def SoundEq (Γ : List Term) (t t' : Term) : Prop :=
 `t[σ] : A[σ]` at an observation of `A`. -/
 def SoundTy (Γ : List Term) (t A : Term) : Prop :=
   ∀ {{Δ σ ρ}}, Adm Δ Γ σ σ ρ → ∀ {x}, Interp Δ σ ρ t x →
-    ∃ y T, Interp Δ σ ρ t y ∧ Token.LE Δ x y ∧ Interp Δ σ ρ A T ∧
+    ∃ y T, Interp Δ σ ρ t y ∧ x.LE Δ y ∧ Interp Δ σ ρ A T ∧
       HasType Δ (t.subst σ) (A.subst σ) y T
 
 theorem SoundEq.symm (h : SoundEq Γ t t') : SoundEq Γ t' t := fun _ _ _ _ hA _ => (h hA.symm).symm

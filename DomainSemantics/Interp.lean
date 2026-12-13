@@ -38,10 +38,9 @@ theorem Valuation.lift_l_push {ρ : Valuation} : (ρ.lift_l l).push w = (ρ.push
 def Valuation.WF (Δ : List Term) (ρ : Valuation) : Prop := ∀ i, (ρ i).WF Δ
 
 /-- Environments are ordered pointwise. -/
-def Valuation.LE (Δ : List Term) (ρ ρ' : Valuation) : Prop := ∀ i, Token.LE Δ (ρ i) (ρ' i)
+def Valuation.LE (Δ : List Term) (ρ ρ' : Valuation) : Prop := ∀ i, (ρ i).LE Δ (ρ' i)
 
-theorem Valuation.LE.push (h : Valuation.LE Δ ρ ρ') (hw : Token.LE Δ w w') :
-    Valuation.LE Δ (ρ.push w) (ρ'.push w')
+theorem Valuation.LE.push (h : LE Δ ρ ρ') (hw : w.LE Δ w') : LE Δ (ρ.push w) (ρ'.push w')
   | 0 => hw
   | _+1 => h _
 
@@ -93,7 +92,7 @@ inductive Interp (Δ : List Term) : Subst → Valuation → Term → Token → P
   | app : Interp Δ σ ρ f (.row D (a.subst σ) w y) → Interp Δ σ ρ a w → Interp Δ σ ρ (.app f a) y
   /-- A row of `λ` at an argument `u` whose input realizes `u`, or a larger input. -/
   | lam : Same Δ D u' (A.subst σ) u → Interp Δ σ ρ A T → HasType Δ u (A.subst σ) w T →
-    Token.LE Δ w w' → Interp Δ (σ.cons u) (ρ.push w) b y → y.Atomic →
+    w.LE Δ w' → Interp Δ (σ.cons u) (ρ.push w) b y → y.Atomic →
     Interp Δ σ ρ (.lam A b) (.row D u' w' y)
   | forallE : Label.Equiv Δ l (.forallE (A.subst σ) (B.subst σ.lift)) →
     Interp Δ σ ρ (.forallE A B) (.head l)
@@ -137,7 +136,7 @@ inductive Interp (Δ : List Term) : Subst → Valuation → Term → Token → P
   | tr : Interp Δ σ ρ X w → Interp Δ σ ρ b n →
     Interp Δ (σ.cons (b.subst σ)) (ρ.push n) C T →
     HasType Δ ((Term.tr r A a b C X H).subst σ) (C.subst (σ.cons (b.subst σ))) w T →
-    Token.LE Δ y w → Interp Δ σ ρ (.tr r A a b C X H) y
+    y.LE Δ w → Interp Δ σ ρ (.tr r A a b C X H) y
 
 namespace Interp
 
@@ -162,12 +161,12 @@ theorem wf (h : Interp Δ σ ρ e x) : x.WF Δ := by
 
 /-- Downward closure at atomic tokens: transitivity in the inlined case of `LE`. -/
 theorem atom_le (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) :
-    ∀ {a}, a.Atomic → Token.LE Δ a x → Interp Δ σ ρ e a := by
+    ∀ {a}, a.Atomic → a.LE Δ x → Interp Δ σ ρ e a := by
   induction h with
   | bot => exact fun ha h => (ha.ne_bot h.eq_bot).elim
   | join _ _ _ _ ih₁ ih₂ => exact fun ha h => (h.atomic_join ha).elim (ih₁ ha) (ih₂ ha)
   | bvar h => exact fun _ h' => .bvar (h'.trans hΔ h)
-  | type s _ => exact fun _ (.accept s' b₁ _) => .type (s'.trans s) b₁.wf.1
+  | type s => exact fun _ (.accept s' b₁ _) => .type (s'.trans s) b₁.wf.1
   | prop s _ hn => exact fun _ (.accept s' b₁ _) => .prop (s'.trans s) b₁.wf.1 (hn.anti b₁)
   | unit el => exact fun _ (.head el') => .unit (el'.trans hΔ el)
   | nat el => exact fun _ (.head el') => .nat (el'.trans hΔ el)
@@ -192,7 +191,7 @@ theorem atom_le (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) :
   | succ_left _ _ ih => exact fun _ (.left b ha _) => .succ_left (ih ha b) ha
   | pair_left _ _ ih => exact fun _ (.left b ha _) => .pair_left (ih ha b) ha
   | pair_right _ _ ih => exact fun _ (.right b ha _) => .pair_right (ih ha b) ha
-  | app hf hw ihf _ =>
+  | app hf hw ihf =>
     let .row ht hwf _ hy := hf.wf
     intro _ ha h
     exact .app (ihf trivial (.row (.refl hΔ ht) (.refl hΔ hwf) h ha hy)) hw
@@ -213,7 +212,7 @@ theorem atom_le (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) :
   | tr hX hb hC hw hyw => exact fun _ h => .tr hX hb hC hw (h.trans hΔ hyw)
 
 /-- An interpretation is downward closed. -/
-theorem le (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) (hyx : Token.LE Δ y x) : Interp Δ σ ρ e y := by
+theorem le (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) (hyx : y.LE Δ x) : Interp Δ σ ρ e y := by
   induction y with
   | bot => exact .bot
   | join _ _ ih₁ ih₂ =>
@@ -221,7 +220,7 @@ theorem le (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) (hyx : Token.LE Δ y x) : In
     exact .join (ih₁ hyx.join_inv.1) (ih₂ hyx.join_inv.2) h₁ h₂
   | _ => exact h.atom_le hΔ trivial hyx
 
-theorem sup (hx : Interp Δ σ ρ e x) (hy : Interp Δ σ ρ e y) : Interp Δ σ ρ e (Token.sup x y) := by
+theorem sup (hx : Interp Δ σ ρ e x) (hy : Interp Δ σ ρ e y) : Interp Δ σ ρ e (x.sup y) := by
   obtain rfl | ex := Decidable.em (x = .bot)
   · exact hy
   obtain rfl | ey := Decidable.em (y = .bot)
@@ -229,7 +228,7 @@ theorem sup (hx : Interp Δ σ ρ e x) (hy : Interp Δ σ ρ e y) : Interp Δ σ
   exact sup_of_ne ex ey ▸ .join hx hy ex ey
 
 /-- The interpretation is monotone in the environment. -/
-theorem mono (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) (hρ : Valuation.LE Δ ρ ρ') : Interp Δ σ ρ' e x := by
+theorem mono (hΔ : ⊢ Δ) (h : Interp Δ σ ρ e x) (hρ : ρ.LE Δ ρ') : Interp Δ σ ρ' e x := by
   induction h generalizing ρ' with
   | bot => exact .bot
   | join _ _ hx hy ih₁ ih₂ => exact .join (ih₁ hρ) (ih₂ hρ) hx hy
@@ -364,12 +363,15 @@ theorem of_lift' (h : Interp Δ σ ρ (e.lift' l) x) : Interp Δ (σ.lift_l l) (
 theorem lift'_iff : Interp Δ σ ρ (e.lift' l) x ↔ Interp Δ (σ.lift_l l) (ρ.lift_l l) e x :=
   ⟨of_lift', lift'_of⟩
 
-theorem bvar_le (h : Interp Δ σ ρ (.bvar i) x) (hw : (ρ i).WF Δ) : Token.LE Δ x (ρ i) := by
+theorem bvar_le (h : Interp Δ σ ρ (.bvar i) x) (hw : (ρ i).WF Δ) : x.LE Δ (ρ i) := by
   generalize e : Term.bvar i = t at h
   induction h with cases e
   | bot => exact .bot hw
   | join _ _ hx hy ih₁ ih₂ => exact .join (ih₁ hw rfl) (ih₂ hw rfl) hx hy
   | bvar h => exact h
+
+theorem bvar_iff (hw : (ρ i).WF Δ) : Interp Δ σ ρ (.bvar i) x ↔ x.LE Δ (ρ i) :=
+  ⟨(·.bvar_le hw), .bvar⟩
 
 end Interp
 
@@ -381,26 +383,25 @@ namespace Valuation
 def Approx (Δ : List Term) (τ σ : Subst) (ρ ρ' : Valuation) : Prop :=
   ∀ i, Interp Δ σ ρ (τ i) (ρ' i)
 
-theorem LE.trans (hΔ : ⊢ Δ) (h₁ : Valuation.LE Δ ρ₁ ρ₂) (h₂ : Valuation.LE Δ ρ₂ ρ₃) :
-    Valuation.LE Δ ρ₁ ρ₃ :=
+theorem LE.trans (hΔ : ⊢ Δ) (h₁ : LE Δ ρ₁ ρ₂) (h₂ : LE Δ ρ₂ ρ₃) : LE Δ ρ₁ ρ₃ :=
   fun i => (h₁ i).trans hΔ (h₂ i)
 
 theorem Approx.nil {P : Valuation → Prop} (hP : ∀ ρ'', P ρ'') :
-    ∃ ρ', Approx Δ τ σ ρ ρ' ∧ ∀ {ρ''}, Valuation.LE Δ ρ' ρ'' → P ρ'' :=
+    ∃ ρ', Approx Δ τ σ ρ ρ' ∧ ∀ {ρ''}, LE Δ ρ' ρ'' → P ρ'' :=
   ⟨fun _ => .bot, fun _ => .bot, fun _ => hP _⟩
 
 theorem Approx.zip {P Q : Valuation → Prop} (hΔ : ⊢ Δ)
-    (h₁ : ∃ ρ', Approx Δ τ σ ρ ρ' ∧ ∀ {ρ''}, Valuation.LE Δ ρ' ρ'' → P ρ'')
-    (h₂ : ∃ ρ', Approx Δ τ σ ρ ρ' ∧ ∀ {ρ''}, Valuation.LE Δ ρ' ρ'' → Q ρ'') :
-    ∃ ρ', Approx Δ τ σ ρ ρ' ∧ ∀ {ρ''}, Valuation.LE Δ ρ' ρ'' → P ρ'' ∧ Q ρ'' := by
+    (h₁ : ∃ ρ', Approx Δ τ σ ρ ρ' ∧ ∀ {ρ''}, LE Δ ρ' ρ'' → P ρ'')
+    (h₂ : ∃ ρ', Approx Δ τ σ ρ ρ' ∧ ∀ {ρ''}, LE Δ ρ' ρ'' → Q ρ'') :
+    ∃ ρ', Approx Δ τ σ ρ ρ' ∧ ∀ {ρ''}, LE Δ ρ' ρ'' → P ρ'' ∧ Q ρ'' := by
   obtain ⟨ρ₁, g₁, H₁⟩ := h₁
   obtain ⟨ρ₂, g₂, H₂⟩ := h₂
-  refine ⟨fun i => Token.sup (ρ₁ i) (ρ₂ i), fun i => (g₁ i).sup (g₂ i), fun hρ => ⟨H₁ ?_, H₂ ?_⟩⟩
+  refine ⟨fun i => (ρ₁ i).sup (ρ₂ i), fun i => (g₁ i).sup (g₂ i), fun hρ => ⟨H₁ ?_, H₂ ?_⟩⟩
   · exact (LE.trans hΔ fun i => Token.LE.le_sup_left hΔ (g₁ i).wf (g₂ i).wf) hρ
   · exact (LE.trans hΔ fun i => Token.LE.le_sup_right hΔ (g₁ i).wf (g₂ i).wf) hρ
 
 theorem Approx.var (h : Interp Δ σ ρ e' x) (he : (Term.bvar i).subst τ = e') :
-    ∃ ρ', Approx Δ τ σ ρ ρ' ∧ ∀ {ρ''}, Valuation.LE Δ ρ' ρ'' → Interp Δ σ' ρ'' (.bvar i) x := by
+    ∃ ρ', Approx Δ τ σ ρ ρ' ∧ ∀ {ρ''}, LE Δ ρ' ρ'' → Interp Δ σ' ρ'' (.bvar i) x := by
   refine ⟨fun j => if j = i then x else .bot, fun j => ?_, fun hρ => .bvar (by simpa using hρ i)⟩
   by_cases hj : j = i
   · subst hj he; simpa using h
@@ -408,13 +409,14 @@ theorem Approx.var (h : Interp Δ σ ρ e' x) (he : (Term.bvar i).subst τ = e')
 
 theorem Approx.unlift (hw : w.WF Δ)
     (h : ∃ ρ', Approx Δ τ.lift (σ.cons u) (ρ.push w) ρ' ∧
-      ∀ {ρ''}, Valuation.LE Δ ρ' ρ'' → Interp Δ (τ.lift.comp (σ.cons u)) ρ'' b y) :
+      ∀ {ρ''}, LE Δ ρ' ρ'' → Interp Δ (τ.lift.comp (σ.cons u)) ρ'' b y) :
     ∃ ρ', Approx Δ τ σ ρ ρ' ∧
-      ∀ {ρ''}, Valuation.LE Δ ρ' ρ'' → Interp Δ ((τ.comp σ).cons u) (ρ''.push w) b y := by
+      ∀ {ρ''}, LE Δ ρ' ρ'' → Interp Δ ((τ.comp σ).cons u) (ρ''.push w) b y := by
   obtain ⟨ρ', g, H⟩ := h
   refine ⟨fun i => ρ' (i+1), fun i => Interp.of_lift' (g (i+1)), fun hρ => ?_⟩
-  rw [← Subst.lift_comp_cons]
-  exact H fun | 0 => (Interp.bvar_le (ρ := ρ.push w) (g 0) hw :) | i+1 => hρ i
+  exact Subst.lift_comp_cons ▸ H fun
+    | 0 => (Interp.bvar_le (ρ := ρ.push w) (g 0) hw :)
+    | i+1 => hρ i
 
 theorem Approx.lift (g : Approx Δ τ σ ρ ρ') (hΔ : ⊢ Δ) (hw : w.WF Δ) :
     Approx Δ τ.lift (σ.cons u) (ρ.push w) (ρ'.push w)
@@ -442,7 +444,7 @@ theorem subst_iff (hΔ : ⊢ Δ) :
     Interp Δ σ ρ (e.subst τ) x ↔ ∃ ρ', Approx Δ τ σ ρ ρ' ∧ Interp Δ (τ.comp σ) ρ' e x := by
   refine ⟨fun h => ?_, ?_⟩
   · suffices
-        ∃ ρ', Approx Δ τ σ ρ ρ' ∧ ∀ {ρ''}, Valuation.LE Δ ρ' ρ'' → Interp Δ (τ.comp σ) ρ'' e x by
+        ∃ ρ', Approx Δ τ σ ρ ρ' ∧ ∀ {ρ''}, ρ'.LE Δ ρ'' → Interp Δ (τ.comp σ) ρ'' e x by
       obtain ⟨ρ', g, H⟩ := this
       exact ⟨ρ', g, H fun i => .refl hΔ (g i).wf⟩
     generalize he : e.subst τ = e' at h
@@ -552,7 +554,7 @@ theorem subst_iff (hΔ : ⊢ Δ) :
 
 /-- Instantiation: an observation of `b.inst a` is an observation of `b` with the bound
 variable read at a single observation of `a`. -/
-theorem inst_iff (hΔ : ⊢ Δ) (hρ : Valuation.WF Δ ρ) :
+theorem inst_iff (hΔ : ⊢ Δ) (hρ : ρ.WF Δ) :
     Interp Δ σ ρ (b.inst a) x ↔
     ∃ w, Interp Δ σ ρ a w ∧ Interp Δ (σ.cons (a.subst σ)) (ρ.push w) b x := by
   have e : (Subst.one a).comp σ = σ.cons (a.subst σ) := by simp [Subst.cons_comp]
@@ -560,5 +562,3 @@ theorem inst_iff (hΔ : ⊢ Δ) (hρ : Valuation.WF Δ ρ) :
   refine ⟨fun ⟨ρ', g, h⟩ => ⟨_, g 0, h.mono hΔ ?_⟩, fun ⟨w, ha, hb⟩ => ⟨_, ?_, hb⟩⟩
   · exact fun | 0 => .refl hΔ (g 0).wf | i+1 => bvar_le (ρ := ρ) (g (i+1)) (hρ i)
   · exact fun | 0 => ha | i+1 => .bvar (.refl hΔ (hρ i))
-
-end Interp
