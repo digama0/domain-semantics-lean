@@ -1,5 +1,5 @@
 import DomainSemantics.Token
-import DomainSemantics.Inversion
+import DomainSemantics.Consequences
 
 /-! # The observation model
 
