@@ -1,5 +1,6 @@
 import DomainSemantics.Consequences
 import DomainSemantics.Inversion
+import DomainSemantics.Token
 
 /-! # The axiom board
 
