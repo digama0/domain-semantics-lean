@@ -41,6 +41,18 @@ theorem Adm.left (h : Adm Δ Γ σ σ' ρ) : Adm Δ Γ σ σ ρ :=
 
 theorem Adm.right (h : Adm Δ Γ σ σ' ρ) : Adm Δ Γ σ' σ' ρ := h.symm.left
 
+/-- Extend an admissible valuation under a binder: the new variable is `u` (and `u'`), realized
+by `w` at an observation `T` of the binder's type at both substitutions. -/
+theorem Adm.push (h : Adm Δ Γ σ σ' ρ) (hA : Γ ⊢ A : .sort v) (hu : Δ ⊢ u ≡ u' : A.subst σ)
+    (hT : Interp Δ σ ρ A T) (hT' : Interp Δ σ' ρ A T) (hw : HasType Δ u (A.subst σ) w T) :
+    Adm Δ (A :: Γ) (σ.cons u) (σ'.cons u') (ρ.push w) := by
+  refine ⟨h.ctx, .cons h.stage hA hu, fun | 0 => hw.wf | i+1 => h.wf i, fun hl => ?_⟩
+  cases hl with
+  | zero => exact ⟨T, Interp.lift'_iff.2 hT, Interp.lift'_iff.2 hT', lift_subst_cons.symm ▸ hw⟩
+  | succ hl =>
+    have ⟨T, h₁, h₂, hT⟩ := h.lookup hl
+    exact ⟨T, Interp.lift'_iff.2 h₁, Interp.lift'_iff.2 h₂, lift_subst_cons.symm ▸ hT⟩
+
 /-- Agreement: the two terms have the same observations along an admissible valuation. -/
 def SoundEq (Γ : List Term) (t t' : Term) : Prop :=
   ∀ {{Δ σ σ' ρ}}, Adm Δ Γ σ σ' ρ → ∀ {x}, Interp Δ σ ρ t x ↔ Interp Δ σ' ρ t' x

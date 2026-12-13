@@ -88,10 +88,11 @@ theorem SoundTy.type (ht : Γ ⊢ t : .type) : SoundTy Γ t .type := fun _ _ _ h
 
 /-- `Prop` accepts the tokens with no acceptance, so each observation of a proposition code
 with no acceptance is its own realizer. -/
-theorem SoundTy.prop (ht : Γ ⊢ t : .prop) (hn : ∀ {Δ σ ρ x}, Interp Δ σ ρ t x → x.NoAccept) :
+theorem SoundTy.prop (ht : Γ ⊢ t : .prop)
+    (hn : ∀ {Δ σ ρ}, Adm Δ Γ σ σ ρ → ∀ {x}, Interp Δ σ ρ t x → x.NoAccept) :
     SoundTy Γ t .prop := fun _ _ _ hA _ hx => by
   have ht' := ht.subst hA.ctx hA.stage
-  refine ⟨_, _, hx, .refl hA.ctx hx.wf, .prop (.refl hA.ctx ht') hx.wf (hn hx), .accept ?_⟩
+  refine ⟨_, _, hx, .refl hA.ctx hx.wf, .prop (.refl hA.ctx ht') hx.wf (hn hA hx), .accept ?_⟩
   exact .refl hA.ctx (.accept ht' hx.wf)
 
 theorem Sound.sort : Sound Γ (.sort l) (.sort l) .type := .const trivial (.type .sort)
@@ -101,7 +102,7 @@ theorem Sound.nat : Sound Γ .nat .nat .type := .const trivial (.type .nat)
 theorem Sound.unit : Sound Γ (.unit r) (.unit r) (.sort r) := by
   refine .const trivial ?_
   cases r
-  · exact .prop .unit (·.unit_noAccept)
+  · exact .prop .unit fun _ _ hx => hx.unit_noAccept
   · exact .type .unit
 
 theorem Sound.star : Sound Γ (.star r) (.star r) (.unit r) := by
@@ -114,3 +115,35 @@ theorem Sound.zero : Sound Γ .zero .zero .nat := by
     ⟨_, .accept .nat .zero (.head .zero), .zero (.refl trivial), hx.zero_le, ?_, ?_⟩
   · exact .nat_zero (.refl hA.ctx .zero) (.refl hA.ctx (.head trivial))
   · exact .accept (.refl hA.ctx (.accept .zero (.head trivial)))
+
+/-! ## Propositions -/
+
+/-- The contents accepted by an observation of `Prop` have no acceptance. -/
+theorem Interp.prop_accept (h : Interp Δ σ ρ .prop T) (hl : LE Δ (.accept P t z) T) :
+    z.NoAccept := by
+  generalize e : Term.prop = A at h
+  induction h with cases e
+  | bot => cases hl.eq_bot
+  | join _ _ _ _ ih₁ ih₂ => exact (hl.atomic_join (by trivial)).elim (ih₁ · rfl) (ih₂ · rfl)
+  | prop _ _ hn => let .accept _ b₁ _ := hl; exact hn.anti b₁
+
+theorem Token.HasType.noAccept (h : HasType Δ t A y T)
+    (H : ∀ {P t z}, LE Δ (.accept P t z) T → z.NoAccept) : y.NoAccept := by
+  induction h with
+  | bot => trivial
+  | accept h => exact H h
+  | join _ _ _ _ ih₁ ih₂ => exact ⟨ih₁ H, ih₂ H⟩
+  | equiv _ _ h₂ ih => exact (ih H).anti h₂
+
+/-- An observation of a semantic proposition has no acceptance (`observations.tex`,
+Proposition 7.3(a)). -/
+theorem SoundTy.noAccept (h : SoundTy Γ t .prop) (hA : Adm Δ Γ σ σ ρ) (hx : Interp Δ σ ρ t x) :
+    x.NoAccept :=
+  have ⟨_, _, _, hxy, hT, hyT⟩ := h hA hx
+  .anti hxy (hyT.noAccept hT.prop_accept)
+
+/-- An observation with no acceptance has no realizer other than `bot`. -/
+theorem Token.HasType.not_atomic (hΔ : ⊢ Δ) (h : HasType Δ t A v T) (hv : v.Atomic)
+    (hT : T.NoAccept) : False :=
+  have ⟨_, hl, _⟩ := h.atom hΔ hv (.refl hΔ h.wf)
+  hT.anti hl
