@@ -215,6 +215,22 @@ theorem bot_inv (h : LE Γ x .bot) : LE Γ x y := by
   | join _ _ ih₁ ih₂ => exact .join (ih₁ e) (ih₂ e)
   | _ => cases e
 
+/-- To map the tokens above an atomic token, it suffices to map the atomic ones. -/
+theorem of_atomic_right (hy : y.Atomic) (H : ∀ {z}, z.Atomic → LE Γ y z → LE Γ x z)
+    (h : LE Γ y z) : LE Γ x z := by
+  induction z with
+  | join _ _ ih₁ ih₂ => obtain h | h := atomic_join hy h; exacts [.inl (ih₁ h), .inr (ih₂ h)]
+  | bot => cases h <;> cases hy
+  | _ => exact H trivial h
+
+/-- To map the tokens below a token, it suffices to map the atomic ones. -/
+theorem of_atomic_left (H : ∀ {w}, w.Atomic → LE Γ w x → LE Γ w y) (h : LE Γ w x) :
+    LE Γ w y := by
+  induction w with
+  | bot => exact .bot
+  | join _ _ ih₁ ih₂ => exact .join (ih₁ (join_inv h).1) (ih₂ (join_inv h).2)
+  | _ => exact H trivial h
+
 /-- Transitivity, with precomposition carried along: the contravariant
 positions (acceptance contents and row inputs) need the induction hypothesis
 on the left as a map out of the middle token. -/
@@ -222,87 +238,31 @@ theorem trans_aux (hΓ : ⊢ Γ) (h : LE Γ x y) :
     (∀ {z}, LE Γ y z → LE Γ x z) ∧ ∀ {w}, LE Γ w x → LE Γ w y := by
   induction h with
   | bot => exact ⟨fun _ => .bot, bot_inv⟩
-  | @join x _ y _ _ ih₁ ih₂ =>
-    refine ⟨fun hz => .join (ih₁.1 hz) (ih₂.1 hz), fun hw => ?_⟩
-    generalize e : Token.join x y = v at hw
-    induction hw with
-    | bot => exact .bot
-    | join _ _ ih₁' ih₂' => exact .join (ih₁' e) (ih₂' e)
-    | inl h => cases e; exact ih₁.2 h
-    | inr h => cases e; exact ih₂.2 h
-    | _ => cases e
+  | join _ _ ih₁ ih₂ =>
+    refine ⟨fun hz => .join (ih₁.1 hz) (ih₂.1 hz), of_atomic_left fun ha h => ?_⟩
+    cases h with | inl h => exact ih₁.2 h | inr h => exact ih₂.2 h | _ => cases ha
   | inl _ ih => exact ⟨fun hz => ih.1 (join_inv hz).1, fun hw => .inl (ih.2 hw)⟩
   | inr _ ih => exact ⟨fun hz => ih.1 (join_inv hz).2, fun hw => .inr (ih.2 hw)⟩
-  | @head l l' el =>
-    refine ⟨fun hz => ?_, fun hw => ?_⟩
-    · generalize e : Token.head l' = v at hz
-      induction hz with
-      | inl _ ih => exact .inl (ih e)
-      | inr _ ih => exact .inr (ih e)
-      | head el' => cases e; exact .head (el.trans hΓ el')
-      | _ => cases e
-    · generalize e : Token.head l = v at hw
-      induction hw with
-      | bot => exact .bot
-      | join _ _ ih₁ ih₂ => exact .join (ih₁ e) (ih₂ e)
-      | head el' => cases e; exact .head (el'.trans hΓ el)
-      | _ => cases e
-  | @accept A t B u x x' s _ _ ih₁ ih₂ =>
-    refine ⟨fun hz => ?_, fun hw => ?_⟩
-    · generalize e : Token.accept B u x' = v at hz
-      induction hz with
-      | inl _ ih => exact .inl (ih e)
-      | inr _ ih => exact .inr (ih e)
-      | accept s' b₁ b₂ => cases e; exact .accept (s.trans s') (ih₁.1 b₁) (ih₂.2 b₂)
-      | _ => cases e
-    · generalize e : Token.accept A t x = v at hw
-      induction hw with
-      | bot => exact .bot
-      | join _ _ ih₁' ih₂' => exact .join (ih₁' e) (ih₂' e)
-      | accept s' b₁ b₂ => cases e; exact .accept (s'.trans s) (ih₁.2 b₁) (ih₂.1 b₂)
-      | _ => cases e
-  | @left x y _ ih =>
-    refine ⟨fun hz => ?_, fun hw => ?_⟩
-    · generalize e : Token.left y = v at hz
-      induction hz with
-      | inl _ ih' => exact .inl (ih' e)
-      | inr _ ih' => exact .inr (ih' e)
-      | left b => cases e; exact .left (ih.1 b)
-      | _ => cases e
-    · generalize e : Token.left x = v at hw
-      induction hw with
-      | bot => exact .bot
-      | join _ _ ih₁ ih₂ => exact .join (ih₁ e) (ih₂ e)
-      | left b => cases e; exact .left (ih.2 b)
-      | _ => cases e
-  | @right x y _ ih =>
-    refine ⟨fun hz => ?_, fun hw => ?_⟩
-    · generalize e : Token.right y = v at hz
-      induction hz with
-      | inl _ ih' => exact .inl (ih' e)
-      | inr _ ih' => exact .inr (ih' e)
-      | right b => cases e; exact .right (ih.1 b)
-      | _ => cases e
-    · generalize e : Token.right x = v at hw
-      induction hw with
-      | bot => exact .bot
-      | join _ _ ih₁ ih₂ => exact .join (ih₁ e) (ih₂ e)
-      | right b => cases e; exact .right (ih.2 b)
-      | _ => cases e
-  | @row A t B u x' x y y' s _ _ ihi iho =>
-    refine ⟨fun hz => ?_, fun hw => ?_⟩
-    · generalize e : Token.row B u x' y' = v at hz
-      induction hz with
-      | inl _ ih => exact .inl (ih e)
-      | inr _ ih => exact .inr (ih e)
-      | row s' bi bo => cases e; exact .row (s.trans s') (ihi.2 bi) (iho.1 bo)
-      | _ => cases e
-    · generalize e : Token.row A t x y = v at hw
-      induction hw with
-      | bot => exact .bot
-      | join _ _ ih₁ ih₂ => exact .join (ih₁ e) (ih₂ e)
-      | row s' bi bo => cases e; exact .row (s'.trans s) (ihi.1 bi) (iho.2 bo)
-      | _ => cases e
+  | head el =>
+    refine ⟨of_atomic_right trivial ?_, of_atomic_left ?_⟩
+    · exact fun ha (.head el') => .head (el.trans hΓ el')
+    · exact fun ha (.head el') => .head (el'.trans hΓ el)
+  | accept s _ _ ih₁ ih₂ =>
+    refine ⟨of_atomic_right trivial ?_, of_atomic_left ?_⟩
+    · exact fun ha (.accept s' b₁ b₂) => .accept (s.trans s') (ih₁.1 b₁) (ih₂.2 b₂)
+    · exact fun ha (.accept s' b₁ b₂) => .accept (s'.trans s) (ih₁.2 b₁) (ih₂.1 b₂)
+  | left _ ih =>
+    refine ⟨of_atomic_right trivial ?_, of_atomic_left ?_⟩
+    · exact fun ha (.left b) => .left (ih.1 b)
+    · exact fun ha (.left b) => .left (ih.2 b)
+  | right _ ih =>
+    refine ⟨of_atomic_right trivial ?_, of_atomic_left ?_⟩
+    · exact fun ha (.right b) => .right (ih.1 b)
+    · exact fun ha (.right b) => .right (ih.2 b)
+  | row s _ _ ihi iho =>
+    refine ⟨of_atomic_right trivial ?_, of_atomic_left ?_⟩
+    · exact fun ha (.row s' bi bo) => .row (s.trans s') (ihi.2 bi) (iho.1 bo)
+    · exact fun ha (.row s' bi bo) => .row (s'.trans s) (ihi.1 bi) (iho.2 bo)
 
 theorem trans (hΓ : ⊢ Γ) (h₁ : LE Γ x y) (h₂ : LE Γ y z) : LE Γ x z := (trans_aux hΓ h₁).1 h₂
 
